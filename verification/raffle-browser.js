@@ -338,19 +338,32 @@ function boot() {
     });
   }
   const HOTELS = [[/eurasia/, 'limak-eurasia-luxury'], [/thermal|termal/, 'limak-thermal-boutique-hotel'], [/skopje|üsküp/, 'limak-skopje-luxury'], [/cyprus|kıbrıs/, 'limak-cyprus'], [/limra/, 'limak-limra'], [/arcadia/, 'limak-arcadia'], [/atlantis/, 'limak-atlantis-deluxe-hotel-resort'], [/\blara\b/, 'limak-lara']];
+  const STILLS = [[/ipad|tablet/, '02-ipad.svg'], [/airpods/, '03-airpods.png'], [/kahve|philips/, '04-kahve.png'], [/macbook|laptop|bilgisayar/, '05-macbook.png'], [/kulakl/, '06-kulaklik.png'], [/masaj|spa/, '07-spa.jpg'], [/otel|konaklama|ambassador/, '08-otel.jpg'], [/playstation|ps5/, '09-ps5.png'], [/çek|cek|alışveriş/, '10-cek.svg'], [/altın|altin/, '11-yarim-altin.png']];
+  function stillPath(name) {
+    const hotel = HOTELS.find(([pattern]) => pattern.test(name));
+    if (hotel) return 'odul-gorselleri/oteller/' + hotel[1] + '.jpg';
+    const found = STILLS.find(([pattern]) => pattern.test(name));
+    return found ? 'odul-gorselleri/' + found[1] : '';
+  }
+  function stillMedia(name) {
+    const src = stillPath(name);
+    if (!src) return { kind: 'gift', src: 'efekt/kutu.png' };
+    if (/\.jpe?g$/i.test(src)) {
+      const hotel = HOTELS.find(([pattern]) => pattern.test(name));
+      if (hotel) return { kind: 'photo', src: src, logo: 'odul-gorselleri/oteller/' + hotel[1] + '-logo.png' };
+      return { kind: 'photo', src: src };
+    }
+    return { kind: 'image', src: src };
+  }
   function prizeMedia(prize) {
     const name = String(prize && prize.prize || '').toLocaleLowerCase('tr-TR');
-    if (/spa|masaj/.test(name)) return { kind: 'photo', src: 'odul-gorselleri/07-spa.jpg' };
-    const hotel = HOTELS.find(([pattern]) => pattern.test(name));
-    if (hotel) return { kind: 'photo', src: 'odul-gorselleri/oteller/' + hotel[1] + '.jpg', logo: 'odul-gorselleri/oteller/' + hotel[1] + '-logo.png' };
-    if (/altın|altin/.test(name)) return { kind: 'image', src: 'odul-gorselleri/11-yarim-altin.png' };
     if (/ipad|tablet/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/02-ipad.mp4', ar: '646/1080', bg: '#fff' };
     if (/airpods/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/03-airpods.mp4', ar: '1800/1050', bg: '#ececee', fade: true };
     if (/kahve|philips/.test(name)) return { kind: 'film', src: 'odul-gorselleri/04-kahve.mp4', ar: '16/9', end: 19.9 };
     if (/dyson/.test(name)) return { kind: 'film', src: 'odul-gorselleri/05-dyson.mp4', ar: '1098/618' };
-    if (/iphone\s*duo/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/01-iphone-duo.mp4', ar: '966/640', bg: '#fff' };
+    if (/iphone\s*duo|katlan/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/01-iphone-duo.mp4', ar: '966/640', bg: '#fff' };
     if (/iphone/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/01-iphone-17-1080.mp4', ar: '1/1', bg: '#fff' };
-    return { kind: 'gift', src: 'efekt/kutu.png' };
+    return stillMedia(name);
   }
   function takeVideo(src) {
     Object.keys(videoCache).forEach(key => {
@@ -432,6 +445,26 @@ function boot() {
     panel.style.removeProperty('--ar');
     panel.style.removeProperty('--bg');
   }
+  function placeStill(obj, media, prize) {
+    const shine = $('prShine');
+    const image = new Image();
+    image.alt = prize.prize;
+    image.src = media.src;
+    obj.appendChild(image);
+    if (media.logo) {
+      const logo = new Image();
+      logo.className = 'plogo';
+      logo.alt = '';
+      logo.src = media.logo;
+      obj.appendChild(logo);
+    }
+    if (!shine) return;
+    if (media.kind === 'image') {
+      shine.style.display = '';
+      shine.style.webkitMaskImage = 'url("' + media.src + '")';
+      shine.style.maskImage = 'url("' + media.src + '")';
+    } else shine.style.display = 'none';
+  }
   function showIntro(index) {
     const list = session ? session.results : prizes;
     const prize = list[index];
@@ -446,6 +479,8 @@ function boot() {
     $('prName').textContent = prize.prize;
     const obj = $('prObj');
     obj.replaceChildren();
+    const shine = $('prShine');
+    if (shine) shine.style.display = 'none';
     if (media.kind === 'apple' || media.kind === 'film') {
       if (media.ar) panel.style.setProperty('--ar', media.ar);
       if (media.bg) panel.style.setProperty('--bg', media.bg);
@@ -458,10 +493,9 @@ function boot() {
         $('prKicker').textContent = last ? 'BÜYÜK ÖDÜL' : 'SIRADAKİ ÖDÜL';
         $('prName').textContent = prize.prize;
         obj.replaceChildren();
-        const image = new Image();
-        image.alt = prize.prize;
-        image.src = 'efekt/kutu.png';
-        obj.appendChild(image);
+        const fallback = stillMedia(String(prize.prize || '').toLocaleLowerCase('tr-TR'));
+        if (fallback.kind === 'photo') panel.classList.add('photoMode');
+        placeStill(obj, fallback, prize);
       };
       video.onerror = fail;
       if (media.end) {
@@ -479,19 +513,7 @@ function boot() {
         try { video.currentTime = 0; } catch { /* İlk kare henüz yok. */ }
         setTimeout(() => { if (video.isConnected) video.play().catch(() => {}); }, 900);
       }
-    } else {
-      const image = new Image();
-      image.alt = prize.prize;
-      image.src = media.src;
-      obj.appendChild(image);
-      if (media.logo) {
-        const logo = new Image();
-        logo.className = 'plogo';
-        logo.alt = '';
-        logo.src = media.logo;
-        obj.appendChild(logo);
-      }
-    }
+    } else placeStill(obj, media, prize);
     panel.hidden = false;
     introFor = index;
     return true;

@@ -125,9 +125,18 @@
   .pr .spin { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; animation:photoIn 1s cubic-bezier(.2,.9,.3,1) both; }
   @keyframes photoIn { from { opacity:0; transform:translate3d(0,3vh,0) scale(.92); } }
   .pr .obj { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
-  .pr .obj img { max-width:100%; max-height:100%; object-fit:contain; }
-  .pr.photoMode .obj img { width:100%; height:100%; object-fit:cover; border-radius:2.4vmin; border:.6vmin solid #f2c14e; box-shadow:0 30px 60px rgba(0,0,0,.6); }
-  .pr.photoMode .obj img.plogo { position:absolute; left:50%; bottom:-6.5vmin; width:auto; height:13vmin; max-width:48vmin; object-fit:contain; transform:translateX(-50%); background:#fff; padding:1.4vmin 2.6vmin; border:.4vmin solid #f2c14e; border-radius:1.8vmin; }
+  .pr .obj img { max-width:100%; max-height:100%; object-fit:contain; filter:drop-shadow(0 34px 40px rgba(0,0,0,.5)); }
+  .pr .shine { position:absolute; inset:0; pointer-events:none; overflow:hidden; -webkit-mask-size:contain; mask-size:contain; -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; -webkit-mask-position:center; mask-position:center; }
+  .pr .shine::after { content:""; position:absolute; top:-20%; bottom:-20%; width:30%; left:0; transform:translate3d(-140%,0,0) skewX(-20deg); background:linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent); animation:glint 3.5s 2s ease-in-out infinite; }
+  @keyframes glint { 0% { transform:translate3d(-140%,0,0) skewX(-20deg); } 40%,100% { transform:translate3d(440%,0,0) skewX(-20deg); } }
+  .pr .floor { position:absolute; left:50%; bottom:-4vmin; width:44vmin; height:6vmin; margin-left:-22vmin; border-radius:50%; background:radial-gradient(ellipse, rgba(0,0,0,.55), transparent 70%); }
+  @keyframes sway { 0%,100% { transform:translate3d(0,0,0) rotateY(0deg); } 25% { transform:translate3d(0,-1.5vh,0) rotateY(28deg); } 50% { transform:translate3d(0,0,0) rotateY(0deg); } 75% { transform:translate3d(0,-1.5vh,0) rotateY(-28deg); } }
+  .pr.photoMode .stagep { width:68vmin; height:44vmin; margin-top:0; }
+  .pr.photoMode .spin { animation:photoIn 1s cubic-bezier(.2,.9,.3,1) both, sway 7s 1.4s ease-in-out infinite; }
+  .pr.photoMode .floor { display:none; }
+  .pr.photoMode .obj img { width:100%; height:100%; object-fit:cover; border-radius:2.4vmin; border:.6vmin solid #f2c14e; box-shadow:0 30px 60px rgba(0,0,0,.6), 0 0 60px rgba(242,193,78,.35); filter:none; }
+  .pr.photoMode .obj img.plogo { position:absolute; left:50%; bottom:-6.5vmin; width:auto; height:13vmin; max-width:48vmin; object-fit:contain; transform:translateX(-50%); background:#fff; padding:1.4vmin 2.6vmin; border:.4vmin solid #f2c14e; border-radius:1.8vmin; z-index:2; box-shadow:0 10px 30px rgba(0,0,0,.25); animation:prIn .6s 1.4s both; }
+  .pr.appleMode .shine, .pr.appleMode .floor, .pr.filmMode .shine, .pr.filmMode .floor { display:none; }
   .pr.appleMode { background:var(--bg,#fff); color:#1d1d1f; font-family:-apple-system,"SF Pro Display","Helvetica Neue",Helvetica,Arial,sans-serif; }
   .pr.appleMode .top { top:6vh; }
   .pr.appleMode .top .k { font-size:1.9vw; letter-spacing:0; color:#1d1d1f; font-weight:600; }
@@ -218,7 +227,7 @@
   </div>
   <div class="pr intro" id="pr" hidden>
     <div class="top"><div class="k" id="prKicker"></div><div class="p" id="prName"></div></div>
-    <div class="stagep"><div class="spin"><div class="obj" id="prObj"></div></div></div>
+    <div class="stagep"><div class="spin"><div class="obj" id="prObj"></div><div class="shine" id="prShine"></div></div><div class="floor"></div></div>
     <div class="prBtns">
       <button class="prBack" id="prBack" type="button">Başka ödül seç</button>
       <button class="go" id="prNext" type="button">ÇEKİLİŞİ BAŞLAT</button>
