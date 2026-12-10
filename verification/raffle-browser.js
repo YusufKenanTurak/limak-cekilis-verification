@@ -392,7 +392,10 @@ function boot() {
   }
   function firstUndrawn() {
     const total = session ? session.results.length : prizes.length;
-    for (let index = 0; index < total; index++) if (!prizeDone(index)) return index;
+    let done = 0;
+    for (let index = 0; index < total; index++) if (prizeDone(index)) done += 1;
+    for (let index = done; index < total; index++) if (!prizeDone(index)) return index;
+    for (let index = 0; index < done; index++) if (!prizeDone(index)) return index;
     return -1;
   }
   function holdWake() {
@@ -522,12 +525,7 @@ function boot() {
     const small = document.createElement('small'); small.textContent = shown(index).length > 1 ? 'KAZANDILAR' : 'KAZANDI';
     const awardName = document.createElement('span'); awardName.textContent = prize.prize;
     award.append(small, awardName);
-    const proofLine = document.createElement('div'); proofLine.className = 'proof';
-    proofLine.append(document.createTextNode('Liste özeti ' + session.record.listHash + ' · duyurulan ' + session.record.announcedRound + ' · doğrulama ' + session.record.round + ' · '));
-    const link = document.createElement('a');
-    link.href = 'kanit.html'; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'kaynak kod';
-    proofLine.appendChild(link);
-    text.append(heading, rule, lineup, ruleBottom, award, proofLine);
+    text.append(heading, rule, lineup, ruleBottom, award);
     const next = document.createElement('button');
     next.className = 'go next nx'; next.type = 'button'; next.id = 'celNext';
     next.onclick = () => mainAction();
@@ -647,12 +645,7 @@ function boot() {
     if (!session) return [];
     return session.results[index].winners.slice(0, opened[index] || 0);
   }
-  function nextUndrawn() {
-    const total = session ? session.results.length : prizes.length;
-    for (let index = cur + 1; index < total; index++) if (!prizeDone(index)) return index;
-    for (let index = 0; index < cur; index++) if (!prizeDone(index)) return index;
-    return -1;
-  }
+  function nextUndrawn() { return firstUndrawn(); }
   function parkOn(name) {
     let index = names.indexOf(name);
     if (index < 0) { names = names.concat(name); index = names.length - 1; }
@@ -679,15 +672,8 @@ function boot() {
     });
   }
   function proof() {
-    $('sub').replaceChildren();
-    if (!session) { $('sub').textContent = pool().length + ' kişi çekilişte.' + (frozenHash ? ' Liste özeti ' + frozenHash + '.' : ''); return; }
-    $('sub').append(document.createTextNode('Liste özeti ' + session.record.listHash + ' · duyurulan ' + session.record.announcedRound + ' · doğrulama ' + session.record.round + ' · '));
-    const link = document.createElement('a');
-    link.href = 'kanit.html';
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.textContent = 'kaynak kod';
-    $('sub').appendChild(link);
+    const count = session ? session.pool.length : pool().length;
+    $('sub').textContent = count + ' kişi çekilişte.';
   }
   function showPrize() {
     const prize = session ? session.results[cur] : prizes[cur];

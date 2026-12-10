@@ -36,6 +36,9 @@ test('Sahne tur beklemez ve kilit istemez', () => {
   assert.match(page, /Spa Keyfi Çekilişi/);
   assert.match(page, /iPhone 17/);
   assert.match(page, /winners\[next\]\.label/);
+  assert.equal(page.includes('Liste özeti '), false);
+  assert.match(page, /if \(prizeDone\(index\)\) done \+= 1/);
+  assert.doesNotMatch(page, /index = cur \+ 1/);
   assert.match(html, /perde-acilis-1080\.mp4/);
   assert.match(html, /id="perde"/);
   assert.match(html, /id="pr"/);
