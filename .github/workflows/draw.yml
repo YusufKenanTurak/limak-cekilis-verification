@@ -1,0 +1,51 @@
+name: Draw registry
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        type: choice
+        required: true
+        options: [plan, register, snapshot, result]
+      draw_id:
+        required: true
+      close_at:
+        description: 'Plan only. UTC ISO 8601 with Z'
+      winner_count:
+        default: '1'
+      public_ids:
+        description: 'Register only. JSON array of random 128-bit public tokens'
+permissions: {}
+concurrency:
+  group: draw-${{ inputs.draw_id }}
+  cancel-in-progress: false
+jobs:
+  record:
+    if: github.repository == 'YusufKenanTurak/limak-cekilis-verification' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-latest
+    environment: draw-registry
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          command -v skopeo || (sudo apt-get update -qq && sudo apt-get install -y skopeo)
+          gh release download "build-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
+          bash verification/verify-image.sh "$GITHUB_SHA"
+          container=$(docker create limak-verified:run)
+          docker cp "$container:/app" verified
+          docker rm "$container"
+          echo "IMAGE_DIGEST=sha256:$(sha256sum manifest.json | cut -d' ' -f1)" >> "$GITHUB_ENV"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DRAW_SEED_KEY: ${{ (inputs.stage == 'plan' || inputs.stage == 'result') && secrets.DRAW_SEED_KEY || '' }}
+          DRAW_ID: ${{ inputs.draw_id }}
+          STAGE: ${{ inputs.stage }}
+          PUBLIC_IDS: ${{ inputs.public_ids }}
+          CLOSE_AT: ${{ inputs.close_at }}
+          WINNER_COUNT: ${{ inputs.winner_count }}
+        run: node verified/registry.js "$STAGE" "$DRAW_ID"

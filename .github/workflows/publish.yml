@@ -1,0 +1,68 @@
+name: Publish verifier
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: publish-verifier
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'YusufKenanTurak/limak-cekilis-verification' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          command -v skopeo || (sudo apt-get update -qq && sudo apt-get install -y skopeo)
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t limak-verifier:build verification
+          skopeo copy docker-daemon:limak-verifier:build oci-archive:image.oci.tar
+          skopeo inspect --raw oci-archive:image.oci.tar > manifest.json
+          (cd verification && npm sbom --package-lock-only --sbom-format spdx) > sbom.spdx.json
+      - uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661
+        with:
+          subject-path: |
+            image.oci.tar
+            manifest.json
+            sbom.spdx.json
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="build-$GITHUB_SHA"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" image.oci.tar manifest.json sbom.spdx.json --target "$GITHUB_SHA" --title "$tag" --notes "Attested verifier image"
+          fi
+          mkdir release
+          cd release
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY"
+          bash ../verification/verify-image.sh "$GITHUB_SHA"
+          container=$(docker create limak-verified:run)
+          docker cp "$container:/app/site" site
+          docker rm "$container"
+          mkdir -p site/api/system
+          digest="sha256:$(sha256sum manifest.json | cut -d' ' -f1)"
+          jq -n --arg commit "$GITHUB_SHA" --arg digest "$digest" --arg run "$GITHUB_RUN_ID" --arg at "$(date -u +%FT%TZ)" --arg release "$(jq -r .version ../verification/package.json)" '{sourceCommit:$commit,imageDigest:$digest,workflowRunId:$run,buildTimestamp:$at,releaseVersion:$release,algorithmVersion:"draw-algorithm-v1"}' > site/api/system/build-info.json
+          echo '{"ok":true}' > site/health.json
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: release/site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

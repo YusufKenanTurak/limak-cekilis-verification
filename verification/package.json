@@ -1,0 +1,20 @@
+{
+  "name": "limak-draw-verifier",
+  "version": "1.0.0",
+  "description": "",
+  "main": "draw-verifier.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "test": "node --test *.test.js",
+    "verify:draw": "node draw-verifier.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "drand-client": "1.4.2"
+  }
+}
