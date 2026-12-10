@@ -37,6 +37,11 @@ test('Sahne tur beklemez ve kilit istemez', () => {
   assert.match(page, /iPhone 17/);
   assert.match(page, /winners\[next\]\.label/);
   assert.equal(page.includes('Liste özeti '), false);
+  assert.match(page, /kişiden 1 kişi açılacak/);
+  assert.doesNotMatch(page, /kişi çekilişte\./);
+  assert.doesNotMatch(page, /while \(\(opened\[cur\]/);
+  assert.match(page, /Bir kişi bir ödül alır/);
+  assert.match(read('public-draw.js'), /new Set\(labels\)\.size !== labels\.length/);
   assert.match(page, /if \(prizeDone\(index\)\) done \+= 1/);
   assert.doesNotMatch(page, /index = cur \+ 1/);
   assert.match(page, /odul-gorselleri\/01-iphone-17-1080\.mp4/);

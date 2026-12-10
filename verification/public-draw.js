@@ -158,6 +158,8 @@ async function winnersFromBeacon(record, beacon) {
     });
     cursor += prize.count;
   }
+  const labels = result.flatMap(prize => prize.winners.map(winner => winner.label));
+  if (new Set(labels).size !== labels.length) throw Error('Bir kişi bir ödül alır.');
   return result;
 }
 
