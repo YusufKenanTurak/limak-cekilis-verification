@@ -30,8 +30,16 @@ test('Sahne tur beklemez ve kilit istemez', () => {
   assert.match(html, /kanit\.html/);
   assert.match(html, /\.prize-head,\s*\.product-row \{ display:grid; grid-template-columns:32px minmax\(0,1fr\) 72px 32px/);
   const page = read('raffle-browser.js');
-  assert.match(page, /function goTo\(index\)/);
-  assert.match(page, /chip\.onclick = \(\) => goTo\(index\)/);
+  assert.match(page, /function goTo\(index, intro\)/);
+  assert.match(page, /chip\.onclick = \(\) => pick\(index\)/);
+  assert.match(page, /function pick\(index\)/);
+  assert.match(page, /Spa Keyfi Çekilişi/);
+  assert.match(page, /iPhone 17/);
+  assert.match(page, /winners\[next\]\.label/);
+  assert.match(html, /perde-acilis-1080\.mp4/);
+  assert.match(html, /id="perde"/);
+  assert.match(html, /id="pr"/);
+  assert.match(html, /id="cel"/);
   assert.match(page, /row\.append\(mark, input, document\.createElement\('span'\), drop\)/);
   assert.match(html, /\.strip \{ display:flex; width:100%; gap:\.35vw; overflow:hidden/);
   assert.match(html, /#addPrize \{ margin-top:20px/);
