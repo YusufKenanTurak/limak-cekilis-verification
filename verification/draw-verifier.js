@@ -1,17 +1,20 @@
 'use strict';
 const fs = require('node:fs');
 const {verifyBundle,proof,member}=require('./fair-draw');
-const {verifyRegistry,frozen,repo}=require('./registry');
+const {verifyRegistry,frozen}=require('./registry');
 const {verifyProvenance}=require('./provenance');
 async function main() {
   const [arg,keyFile,drawId]=process.argv.slice(2);
   if(arg?.startsWith('--draw-id=')){
     const id=arg.slice(10);
-    const report=await verifyRegistry(id);
+    const bundleOption=process.argv.slice(3).find(arg=>arg.startsWith('--bundle='));
+    const record=bundleOption ? JSON.parse(fs.readFileSync(bundleOption.slice(9),'utf8')) : undefined;
+    const report=await verifyRegistry(id,record);
     await verifyProvenance(report);
-    if(keyFile?.startsWith('--participant=')){
+    const participant=process.argv.slice(3).find(arg=>arg.startsWith('--participant='));
+    if(participant){
       const {tree}=await frozen(id);
-      const token=keyFile.slice('--participant='.length);
+      const token=participant.slice('--participant='.length);
       const index=tree.ids.indexOf(token);
       if(index<0) throw Error('participant absent');
       const siblings=proof(tree,index);

@@ -37,7 +37,7 @@ async function read(id,stage) {
   assert.equal(release.tag_name,name);
   return payload(release);
 }
-async function entries(id,opening,closeAt) {
+async function acceptedIds(id,opening,closeAt) {
   const ids=[];
   const prefix=tag(id,'batch.');
   for (let page=1;;page++) {
@@ -55,7 +55,7 @@ async function entries(id,opening,closeAt) {
     }
     if(releases.length<100) break;
   }
-  return f.snapshot(ids);
+  return ids;
 }
 async function parameters(id) {
   validId(id);
@@ -71,13 +71,14 @@ async function frozen(id) {
   const {plan,opened,planDigest}=await parameters(id);
   const saved=await read(id,'snapshot');
   assert(saved.at>=plan.closeAt && saved.at<f.genesis+(plan.round-1)*3000,'missed snapshot window');
-  const tree=await entries(id,opened,plan.closeAt);
+  const tree=f.snapshot(await acceptedIds(id,opened,plan.closeAt));
   assert.deepEqual(saved.record,{planDigest,ids:tree.ids,listHash:tree.listHash,merkleRoot:tree.root});
   return {plan,tree,snapshotDigest:saved.digest};
 }
-async function verifyRegistry(id) {
+async function verifyRegistry(id, downloadedRecord) {
   const {plan,tree,snapshotDigest}=await frozen(id);
   const saved=await read(id,'result');
+  if(downloadedRecord !== undefined) assert.deepEqual(downloadedRecord,saved.record,'downloaded bundle differs from public record');
   const {beacon,seed,result}=saved.record;
   assert(saved.at>=f.genesis+(plan.round-1)*3000);
   const expected=await f.outcome(plan,tree.ids,seed,beacon);
@@ -128,12 +129,14 @@ async function operate(stage,id) {
   if(stage==='register'){
     assert(Date.now()<plan.closeAt);
     const {ids,listHash}=f.snapshot(JSON.parse(process.env.PUBLIC_IDS));
+    const accepted=await acceptedIds(id,opened,plan.closeAt);
+    f.snapshot([...accepted,...ids]);
     publish(id,'batch.'+listHash,{ids});
     const saved=await read(id,'batch.'+listHash);
     assert(saved.at<plan.closeAt,'late registration');
   } else if(stage==='snapshot'){
     assert(Date.now()>=plan.closeAt && Date.now()<f.genesis+(plan.round-1)*3000);
-    const tree=await entries(id,opened,plan.closeAt);
+    const tree=f.snapshot(await acceptedIds(id,opened,plan.closeAt));
     assert(tree.ids.length>=plan.winnerCount);
     publish(id,'snapshot',{planDigest,ids:tree.ids,listHash:tree.listHash,merkleRoot:tree.root});
     await frozen(id);
@@ -148,4 +151,4 @@ async function operate(stage,id) {
   } else throw Error('unknown stage');
 }
 if(require.main===module) operate(process.argv[2],process.argv[3]).catch(e=>{console.error(e.message);process.exitCode=1;});
-module.exports={verifyRegistry,frozen,repo};
+module.exports={verifyRegistry,frozen,repo,registryId,json,payload};
