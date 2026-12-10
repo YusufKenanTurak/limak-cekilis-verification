@@ -28,6 +28,11 @@ test('Sahne tur beklemez ve kilit istemez', () => {
   assert.equal(html.includes('Tur bekleniyor'), false);
   assert.match(html, /SAHNEYE GEÇ/);
   assert.match(html, /kanit\.html/);
+  assert.match(html, /\.prize-head,\s*\.product-row \{ display:grid; grid-template-columns:32px minmax\(0,1fr\) 72px 32px/);
+  const page = read('raffle-browser.js');
+  assert.match(page, /function goTo\(index\)/);
+  assert.match(page, /chip\.onclick = \(\) => goTo\(index\)/);
+  assert.match(page, /row\.append\(mark, input, document\.createElement\('span'\), drop\)/);
 });
 
 test('Kanıt sayfası çalışan fonksiyonun kimliğini taşır', () => {

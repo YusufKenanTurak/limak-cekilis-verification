@@ -42,12 +42,14 @@
   .go:disabled { opacity:.45; cursor:default; }
   .tools { display:flex; justify-content:flex-end; gap:.6vw; flex-wrap:wrap; }
   .tbtn { font:inherit; font-size:.85vw; background:rgba(255,255,255,.08); color:#cfe0ff; border:1px solid rgba(255,255,255,.2); border-radius:8px; padding:.6vh .8vw; cursor:pointer; text-decoration:none; }
-  .strip { display:flex; gap:.5vw; justify-content:center; overflow:hidden; }
-  .chip { flex:0 1 12vw; min-width:0; text-align:left; padding:.7vh .7vw; border-radius:.7vw; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12); }
+  .strip { display:flex; gap:.5vw; justify-content:center; overflow-x:auto; }
+  .chip { font:inherit; color:inherit; cursor:pointer; flex:1 1 0; min-width:9vw; max-width:14vw; text-align:left; padding:.7vh .7vw; border-radius:.7vw; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12); }
+  .chip:hover { border-color:rgba(242,193,78,.55); }
   .chip .n { font-size:.72vw; color:#8fa3c9; font-weight:700; }
   .chip .t, .chip .w { font-size:.78vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .chip .w { color:#3ecf8e; font-weight:700; min-height:1.1vw; }
   .chip.cur { border-color:#f2c14e; background:rgba(242,193,78,.14); }
+  .chip.cur .n { color:#f2c14e; }
   .sum { position:absolute; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center; padding:5vh 5vw; gap:2vh; overflow:auto; background:radial-gradient(ellipse at 50% 35%, #173a7a 0%, #0f2a5c 35%, #071430 75%); }
   .sum h2 { font-size:2.2vw; }
   .sumgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(22vw,1fr)); gap:1.2vw; width:100%; }
@@ -88,8 +90,15 @@
   .note.warn { background:rgba(242,193,78,.1); border:1px solid rgba(242,193,78,.45); }
   .note.err { background:rgba(232,70,58,.12); border:1px solid rgba(232,70,58,.5); }
   .prize-block { border-top:1px solid rgba(255,255,255,.08); padding-top:12px; margin-top:12px; }
-  .prize-head { display:grid; grid-template-columns:28px minmax(0,1fr) 72px 28px; gap:8px; align-items:center; }
-  .product-row { display:grid; grid-template-columns:22px minmax(0,1fr) 28px; gap:6px; align-items:center; margin-top:6px; }
+  .prize-head, .product-row { display:grid; grid-template-columns:32px minmax(0,1fr) 72px 32px; gap:8px; align-items:center; }
+  .prize-head .in, .product-row .in { min-width:0; }
+  .product-row { margin-top:6px; }
+  .prize-no, .product-no { text-align:right; font-variant-numeric:tabular-nums; }
+  .prize-no { color:#f2c14e; font-weight:800; }
+  .product-no { color:#8fa3c9; font-size:12px; font-weight:700; }
+  .prize-count { text-align:center; padding-left:4px; padding-right:4px; }
+  .prize-x { width:32px; height:36px; display:grid; place-items:center; padding:0; }
+  .add-slot { margin:8px 0 2px 40px; }
   .file { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
   .startbar { position:sticky; bottom:-40px; margin:22px -36px -40px; padding:16px 36px 22px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; background:linear-gradient(180deg, rgba(7,20,48,0), #071430 35%); }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:60; display:flex; gap:12px; align-items:center; background:#0b1d42; border:1px solid rgba(242,193,78,.6); border-radius:12px; padding:10px 14px; }
