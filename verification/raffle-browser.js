@@ -11,21 +11,24 @@ globalThis.Buffer ??= Buffer;
 const SOURCE = 'https://github.com/YusufKenanTurak/limak-cekilis-verification/blob/main/verification/public-draw.js';
 const STORE = 'limak-raffle-v4';
 const LEDGER = 'limak-raffle-ledger-v1';
-const IDLE_SPEED = 7;
+const IDLE_SPEED = 5;
 const DRAW_SPEED = 32;
-const LAND_MS = 4500;
+const LAND_SLOW = 6;
+const LAND_DECEL = 1.8;
 const DEFAULT_PRIZES = [
-  ['iPhone Duo Çekilişi', 'iPhone Duo'],
+  ['Spa Keyfi Çekilişi', "Limak Eurasia Luxury Hotel 5'li Spa Paketi"],
+  ['Limak Skopje Luxury Hotel Çekilişi', 'Limak Skopje Luxury Hotel · 2 Gece 3 Gün'],
+  ['Limak Cyprus Deluxe Hotel Çekilişi', 'Limak Cyprus Deluxe Hotel · 2 Gece 3 Gün'],
+  ['Limak Limra Hotel & Resort Çekilişi', 'Limak Limra Hotel & Resort · 2 Gece 3 Gün'],
+  ['Limak Arcadia Sport Resort Çekilişi', 'Limak Arcadia Sport Resort · 2 Gece 3 Gün'],
+  ['Limak Atlantis Deluxe Hotel Çekilişi', 'Limak Atlantis Deluxe Hotel & Resort · 2 Gece 3 Gün'],
+  ['Limak Lara Deluxe Hotel Çekilişi', 'Limak Lara Deluxe Hotel & Resort · 2 Gece 3 Gün'],
+  ['Yarım Altın Çekilişi', 'Yarım Altın'],
+  ['Dyson Çekilişi', 'Dyson V16 Piston Animal Submarine'],
   ['iPad Air Çekilişi', 'iPad Air'],
-  ['AirPods Pro Çekilişi', 'AirPods Pro'],
-  ['Kahve Makinesi Çekilişi', 'Philips 5500 Tam Otomatik Kahve Makinesi'],
-  ['MacBook Air Çekilişi', 'MacBook Air'],
-  ['Oyuncu Kulaklığı Çekilişi', 'SteelSeries Arctis Nova Pro Oyuncu Kulaklığı'],
-  ['Masaj Keyfi Çekilişi', 'Spa & Masaj Paketi'],
-  ['Limak Ambassadore Otel Tatili Çekilişi', 'Limak Ambassadore Otel 2 Gece Konaklama'],
-  ['PlayStation 5 Çekilişi', 'PlayStation 5'],
-  ['Alışveriş Çeki Çekilişi', '20.000 TL Alışveriş Çeki']
+  ['iPhone 17 Çekilişi', 'iPhone 17']
 ].map(([title, prize]) => ({ title, prize, count: 1, slots: null }));
+const PREVIOUS_PRIZES = ['iPhone Duo Çekilişi', 'iPad Air Çekilişi', 'AirPods Pro Çekilişi', 'Kahve Makinesi Çekilişi', 'MacBook Air Çekilişi', 'Oyuncu Kulaklığı Çekilişi', 'Masaj Keyfi Çekilişi', 'Limak Ambassadore Otel Tatili Çekilişi', 'PlayStation 5 Çekilişi', 'Alışveriş Çeki Çekilişi'];
 
 async function verifiedBeacon(round) {
   const response = await fetch('https://api.drand.sh/' + draw.CHAIN + '/public/' + round);
@@ -76,7 +79,19 @@ function boot() {
   let speed = 0;
   let targetSpeed = 0;
   let landing = null;
+  let introFor = -1;
+  let sel = -1;
+  let spinning = false;
+  let stopReady = false;
+  let waiting = false;
+  let stopTimer = 0;
+  let drawToken = 0;
+  let curtainGo = null;
+  let celebrateClip = null;
+  let wakeLock = null;
   let toastTimer = 0;
+  const sounds = {};
+  const videoCache = {};
   const reel = $('reel');
   const items = Array.from({ length: 7 }, () => { const el = document.createElement('div'); el.className = 'item'; reel.appendChild(el); return el; });
   let reelH = 0;
@@ -322,15 +337,289 @@ function boot() {
       el.classList.toggle('mid', off === 0 && frac < .01);
     });
   }
+  const HOTELS = [[/eurasia/, 'limak-eurasia-luxury'], [/thermal|termal/, 'limak-thermal-boutique-hotel'], [/skopje|üsküp/, 'limak-skopje-luxury'], [/cyprus|kıbrıs/, 'limak-cyprus'], [/limra/, 'limak-limra'], [/arcadia/, 'limak-arcadia'], [/atlantis/, 'limak-atlantis-deluxe-hotel-resort'], [/\blara\b/, 'limak-lara']];
+  function prizeMedia(prize) {
+    const name = String(prize && prize.prize || '').toLocaleLowerCase('tr-TR');
+    if (/spa|masaj/.test(name)) return { kind: 'photo', src: 'odul-gorselleri/07-spa.jpg' };
+    const hotel = HOTELS.find(([pattern]) => pattern.test(name));
+    if (hotel) return { kind: 'photo', src: 'odul-gorselleri/oteller/' + hotel[1] + '.jpg', logo: 'odul-gorselleri/oteller/' + hotel[1] + '-logo.png' };
+    if (/ipad|tablet/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/02-ipad.mp4', ar: '646/1080', bg: '#fff' };
+    if (/iphone/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/01-iphone-17-1080.mp4', ar: '1/1', bg: '#fff' };
+    if (/dyson/.test(name)) return { kind: 'film', src: 'odul-gorselleri/05-dyson.mp4', ar: '1098/618' };
+    if (/altın|altin/.test(name)) return { kind: 'image', src: 'odul-gorselleri/11-yarim-altin.png' };
+    return { kind: 'gift', src: 'efekt/kutu.png' };
+  }
+  function takeVideo(src) {
+    Object.keys(videoCache).forEach(key => {
+      if (key !== src && !videoCache[key].isConnected) {
+        videoCache[key].removeAttribute('src');
+        videoCache[key].load();
+        delete videoCache[key];
+      }
+    });
+    if (!videoCache[src]) {
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.src = src;
+      videoCache[src] = video;
+    }
+    return videoCache[src];
+  }
+  function warmPrize(index) {
+    const list = session ? session.results : prizes;
+    const media = prizeMedia(list[index]);
+    if (media && (media.kind === 'apple' || media.kind === 'film')) takeVideo(media.src);
+  }
+  function kindLabel(prize) {
+    const name = String(prize || '');
+    if (/spa/i.test(name)) return 'SPA';
+    if (/gece|hotel|resort/i.test(name)) return '2 GECE 3 GÜN';
+    if (/alt[ıi]n/i.test(name)) return 'ALTIN';
+    return 'HEDİYE';
+  }
+  function shortLabel(prize) {
+    const name = String(prize || '');
+    if (/spa/i.test(name)) return "5'li Spa Paketi";
+    const hotel = name.match(/^Limak\s+(\S+)\s.*(Hotel|Resort)/i);
+    if (hotel) return hotel[1] + ' Otel';
+    const words = name.split(/\s+/);
+    return words.length > 2 ? words.slice(0, 2).join(' ') : name;
+  }
+  function prizeDone(index) {
+    return !!(session && session.results[index] && session.results[index].winners.length && (opened[index] || 0) >= session.results[index].winners.length);
+  }
+  function firstUndrawn() {
+    const total = session ? session.results.length : prizes.length;
+    for (let index = 0; index < total; index++) if (!prizeDone(index)) return index;
+    return -1;
+  }
+  function holdWake() {
+    if (!navigator.wakeLock || document.visibilityState !== 'visible' || (wakeLock && !wakeLock.released)) return;
+    navigator.wakeLock.request('screen').then(lock => { wakeLock = lock; }).catch(() => {});
+  }
+  function sound(name) {
+    try {
+      const clip = new Audio('ses/' + name + '.mp3');
+      clip.volume = name === 'tezahurat' ? .55 : name === 'havaifisek' ? .7 : .9;
+      clip.play().catch(() => {});
+      sounds[name] = clip;
+    } catch { /* Ses çalmazsa kutlama yazısı durur. */ }
+  }
+  function whenIntroShown(done) {
+    const start = performance.now();
+    (function wait() {
+      if (!$('pr').hidden || performance.now() - start > 3000) done();
+      else setTimeout(wait, 40);
+    })();
+  }
+  function closeIntro() {
+    const panel = $('pr');
+    const video = panel.querySelector('video');
+    if (video) video.pause();
+    panel.hidden = true;
+    panel.className = 'pr intro';
+    panel.style.removeProperty('--ar');
+    panel.style.removeProperty('--bg');
+  }
+  function showIntro(index) {
+    const list = session ? session.results : prizes;
+    const prize = list[index];
+    if (!prize) return false;
+    const panel = $('pr');
+    const media = prizeMedia(prize);
+    panel.className = 'pr intro' + (media.kind === 'photo' ? ' photoMode' : media.kind === 'apple' ? ' appleMode' : media.kind === 'film' ? ' filmMode' : '');
+    panel.style.removeProperty('--ar');
+    panel.style.removeProperty('--bg');
+    const last = index === list.length - 1;
+    $('prKicker').textContent = media.kind === 'apple' ? (last ? 'Büyük ödül' : 'Sıradaki ödül') : (last ? 'BÜYÜK ÖDÜL' : 'SIRADAKİ ÖDÜL');
+    $('prName').textContent = prize.prize;
+    const obj = $('prObj');
+    obj.replaceChildren();
+    if (media.kind === 'apple' || media.kind === 'film') {
+      if (media.ar) panel.style.setProperty('--ar', media.ar);
+      if (media.bg) panel.style.setProperty('--bg', media.bg);
+      const video = takeVideo(media.src);
+      video.pause();
+      try { video.currentTime = 0; } catch { /* İlk kare henüz yok. */ }
+      obj.appendChild(video);
+      setTimeout(() => { if (video.isConnected) video.play().catch(() => {}); }, 400);
+    } else {
+      const image = new Image();
+      image.alt = prize.prize;
+      image.src = media.src;
+      obj.appendChild(image);
+      if (media.logo) {
+        const logo = new Image();
+        logo.className = 'plogo';
+        logo.alt = '';
+        logo.src = media.logo;
+        obj.appendChild(logo);
+      }
+    }
+    panel.hidden = false;
+    introFor = index;
+    return true;
+  }
+  function celebrateVideo() {
+    if (!celebrateClip) {
+      celebrateClip = document.createElement('video');
+      celebrateClip.className = 'kt';
+      celebrateClip.muted = true;
+      celebrateClip.playsInline = true;
+      celebrateClip.preload = 'auto';
+      celebrateClip.src = 'efekt/kutlama.mp4';
+      celebrateClip.addEventListener('ended', () => {
+        try { celebrateClip.currentTime = 4; } catch { /* Video başa alınamazsa durur. */ }
+        celebrateClip.play().catch(() => {});
+      });
+    }
+    return celebrateClip;
+  }
+  function closeCelebration() {
+    const box = $('cel');
+    if (box.hidden) return;
+    box.hidden = true;
+    if (celebrateClip) { celebrateClip.pause(); celebrateClip.classList.remove('on'); }
+    box.replaceChildren();
+  }
+  function showCelebration(index) {
+    if (!prizeDone(index)) return;
+    closeIntro();
+    const prize = session.results[index];
+    const box = $('cel');
+    box.replaceChildren();
+    const back = document.createElement('div'); back.className = 'bg';
+    const mirror = document.createElement('div'); mirror.className = 'bg m';
+    const shade = document.createElement('div'); shade.className = 'shade';
+    const video = celebrateVideo();
+    video.classList.remove('on');
+    video.pause();
+    try { video.currentTime = 0; } catch { /* Kutlama filmi hazır değil. */ }
+    const glowL = document.createElement('div'); glowL.className = 'glow gl';
+    const glowR = document.createElement('div'); glowR.className = 'glow gr';
+    const giftL = document.createElement('img'); giftL.className = 'gift l'; giftL.alt = ''; giftL.src = 'efekt/paketler.png';
+    const giftR = document.createElement('img'); giftR.className = 'gift r'; giftR.alt = ''; giftR.src = 'efekt/kutu.png';
+    const text = document.createElement('div'); text.className = 'txt';
+    const heading = document.createElement('div'); heading.className = 'k'; heading.textContent = 'TEBRİKLER';
+    const rule = document.createElement('div'); rule.className = 'rule';
+    const lineup = document.createElement('div'); lineup.className = 'names' + (shown(index).length > 1 ? ' many' : '');
+    shown(index).forEach(winner => {
+      const group = document.createElement('div'); group.className = 'wn';
+      const person = document.createElement('div'); person.className = 'nm'; person.textContent = winner.name;
+      group.appendChild(person);
+      if (winner.company) {
+        const firm = document.createElement('div');
+        firm.className = 'co';
+        firm.textContent = winner.company.toLocaleUpperCase('tr-TR');
+        group.appendChild(firm);
+      }
+      lineup.appendChild(group);
+    });
+    const ruleBottom = document.createElement('div'); ruleBottom.className = 'rule b';
+    const award = document.createElement('div'); award.className = 'pz';
+    const small = document.createElement('small'); small.textContent = shown(index).length > 1 ? 'KAZANDILAR' : 'KAZANDI';
+    const awardName = document.createElement('span'); awardName.textContent = prize.prize;
+    award.append(small, awardName);
+    const proofLine = document.createElement('div'); proofLine.className = 'proof';
+    proofLine.append(document.createTextNode('Liste özeti ' + session.record.listHash + ' · duyurulan ' + session.record.announcedRound + ' · doğrulama ' + session.record.round + ' · '));
+    const link = document.createElement('a');
+    link.href = 'kanit.html'; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'kaynak kod';
+    proofLine.appendChild(link);
+    text.append(heading, rule, lineup, ruleBottom, award, proofLine);
+    const next = document.createElement('button');
+    next.className = 'go next nx'; next.type = 'button'; next.id = 'celNext';
+    next.onclick = () => mainAction();
+    box.append(back, mirror, shade, video, glowL, glowR, giftL, giftR, text, next);
+    box.hidden = false;
+    updateButton();
+    setTimeout(() => { if (!box.hidden) { video.play().catch(() => {}); video.classList.add('on'); } }, 300);
+    setTimeout(() => { if (!box.hidden) { glowL.classList.add('go1'); sound('patlama'); burst(); } }, 1000);
+    setTimeout(() => { if (!box.hidden) glowR.classList.add('go1'); }, 1350);
+    setTimeout(() => { if (!box.hidden) { sound('tezahurat'); sound('alkis'); } }, 1200);
+    setTimeout(() => { if (!box.hidden) sound('havaifisek'); }, 1500);
+    const upcoming = nextUndrawn();
+    if (upcoming >= 0) setTimeout(() => warmPrize(upcoming), 800);
+  }
+  function showCurtain() {
+    const curtain = $('perde');
+    const video = curtain.querySelector('video');
+    curtain.classList.remove('out');
+    curtain.hidden = false;
+    video.preload = 'auto';
+    video.pause();
+    try { video.currentTime = 0; } catch { /* Perde karesi bekleniyor. */ }
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      curtainGo = null;
+      const hide = () => {
+        curtain.classList.add('out');
+        setTimeout(() => { curtain.hidden = true; curtain.classList.remove('out'); video.pause(); }, 850);
+      };
+      const index = firstUndrawn();
+      if (index >= 0 && goTo(index, true)) whenIntroShown(hide);
+      else hide();
+    };
+    const start = () => {
+      if (!curtainGo) return;
+      curtainGo = null;
+      curtain.onclick = finish;
+      video.onended = finish;
+      video.onerror = finish;
+      video.playbackRate = 1;
+      video.play().catch(finish);
+    };
+    curtainGo = start;
+    curtain.onclick = start;
+  }
+  function playLogo(after) {
+    const panel = $('lo');
+    const video = panel.querySelector('video');
+    panel.classList.remove('out');
+    panel.hidden = false;
+    video.preload = 'auto';
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      const hide = () => {
+        panel.classList.add('out');
+        setTimeout(() => { if (panel.classList.contains('out')) { panel.hidden = true; panel.classList.remove('out'); video.pause(); } }, 750);
+      };
+      if (after && after()) whenIntroShown(hide);
+      else hide();
+    };
+    video.onended = finish;
+    video.onerror = finish;
+    panel.onclick = finish;
+    try { video.currentTime = 0; } catch { /* Logo filmi başa alınamadı. */ }
+    video.playbackRate = 1;
+    video.play().catch(finish);
+  }
+  function backToPick() {
+    if (revealing || landing || spinning || waiting) return;
+    closeIntro();
+    introFor = -1;
+    sel = -1;
+    targetSpeed = IDLE_SPEED;
+    updateButton();
+    renderStrip();
+  }
   function landOn(name) {
     return new Promise(resolve => {
       let index = names.indexOf(name);
       if (index < 0) { names = names.concat(name); index = names.length - 1; }
       const count = names.length;
-      const to = Math.ceil(pos + Math.max(speed, 10) * (LAND_MS / 1000) / 3);
+      const velocity = Math.max(speed, DRAW_SPEED * .8);
+      const distance = LAND_SLOW * LAND_DECEL + (velocity - LAND_SLOW) * LAND_DECEL / 3;
+      const to = Math.ceil(pos + distance + LAND_SLOW * .45);
+      const cruise = Math.max(0, (to - pos - distance) / LAND_SLOW);
       const slot = ((to % count) + count) % count;
       if (slot !== index) { const copy = names.slice(); [copy[slot], copy[index]] = [copy[index], copy[slot]]; names = copy; }
-      landing = { from: pos, to, start: performance.now(), dur: LAND_MS, resolve };
+      landing = { from: pos, to, v: velocity, dist: distance, cruise, start: performance.now(), resolve };
     });
   }
   function burst() {
@@ -359,9 +648,9 @@ function boot() {
     return session.results[index].winners.slice(0, opened[index] || 0);
   }
   function nextUndrawn() {
-    if (!session) return -1;
-    for (let index = cur + 1; index < session.results.length; index++) if ((opened[index] || 0) < session.results[index].winners.length) return index;
-    for (let index = 0; index < cur; index++) if ((opened[index] || 0) < session.results[index].winners.length) return index;
+    const total = session ? session.results.length : prizes.length;
+    for (let index = cur + 1; index < total; index++) if (!prizeDone(index)) return index;
+    for (let index = 0; index < cur; index++) if (!prizeDone(index)) return index;
     return -1;
   }
   function parkOn(name) {
@@ -379,11 +668,12 @@ function boot() {
     list.forEach((prize, index) => {
       const chip = document.createElement('button');
       chip.type = 'button';
-      chip.className = 'chip' + (index === cur ? ' cur' : '');
-      chip.onclick = () => goTo(index);
-      const n = document.createElement('div'); n.className = 'n'; n.textContent = String(index + 1);
-      const t = document.createElement('div'); t.className = 't'; t.textContent = prize.title;
-      const w = document.createElement('div'); w.className = 'w'; w.textContent = shown(index).map(winner => winner.label).join(', ');
+      chip.className = 'chip' + (index === cur && sel < 0 && (prizeDone(index) || introFor === cur) ? ' cur' : '') + (index === sel ? ' sel' : '');
+      chip.title = prize.prize;
+      chip.onclick = () => pick(index);
+      const n = document.createElement('div'); n.className = 'n'; n.textContent = kindLabel(prize.prize);
+      const t = document.createElement('div'); t.className = 't'; t.textContent = shortLabel(prize.prize);
+      const w = document.createElement('div'); w.className = 'w'; w.textContent = shown(index).map(winner => winner.name).join(', ');
       chip.append(n, t, w);
       $('strip').appendChild(chip);
     });
@@ -408,27 +698,43 @@ function boot() {
     proof();
     renderStrip();
   }
-  function goTo(index) {
+  function pick(index) {
     const total = session ? session.results.length : prizes.length;
-    if (revealing || landing || index < 0 || index >= total) return;
+    if (revealing || landing || spinning || waiting || index < 0 || index >= total) return;
+    sel = sel === index ? -1 : index;
+    updateButton();
+    renderStrip();
+  }
+  function goTo(index, intro) {
+    const total = session ? session.results.length : prizes.length;
+    if (revealing || landing || spinning || index < 0 || index >= total) return false;
     cur = index;
+    sel = -1;
+    closeCelebration();
     reel.classList.remove('landed');
     $('label').textContent = '';
     $('msg').textContent = '';
     showPrize();
-    if (session) {
-      const winners = session.results[cur].winners;
+    if (prizeDone(cur)) {
+      introFor = -1;
+      closeIntro();
+      $('label').textContent = 'Tebrikler!';
+      parkOn(session.results[cur].winners[session.results[cur].winners.length - 1].label);
+      targetSpeed = 0;
+    } else if (intro) {
+      targetSpeed = IDLE_SPEED;
+      showIntro(cur);
+    } else {
+      introFor = -1;
+      closeIntro();
+      targetSpeed = IDLE_SPEED;
       const count = opened[cur] || 0;
-      if (count >= winners.length && winners.length) {
-        $('label').textContent = 'Tebrikler!';
-        parkOn(winners[winners.length - 1].label);
-      } else {
-        targetSpeed = IDLE_SPEED;
-        if (count > 0) parkOn(winners[count - 1].label);
-      }
-    } else targetSpeed = IDLE_SPEED;
+      if (session && count > 0) parkOn(session.results[cur].winners[count - 1].label);
+    }
     updateButton();
+    renderStrip();
     remember();
+    return introFor === index;
   }
   function addCard(winner, number, many) {
     const card = document.createElement('div');
@@ -441,11 +747,31 @@ function boot() {
   }
   function updateButton() {
     const button = $('go');
-    const done = session && (opened[cur] || 0) >= session.results[cur].winners.length;
-    button.classList.toggle('next', !!done);
-    button.disabled = revealing;
-    const text = revealing ? 'ÇEKİLİŞ' : done ? (nextUndrawn() >= 0 ? 'SIRADAKİ ÇEKİLİŞ' : 'TÜM KAZANANLAR') : 'ÇEKİLİŞİ BAŞLAT';
+    button.classList.remove('next', 'arm');
+    button.hidden = false;
+    button.disabled = revealing || waiting;
+    let text = 'ÇEKİLİŞİ BAŞLAT';
+    if (revealing || waiting) text = 'ÇEKİLİŞ';
+    else if (sel >= 0 && !spinning) text = prizeDone(sel) ? 'SONUCU GÖSTER' : 'ÖDÜLÜ GÖSTER';
+    else if (spinning) {
+      if (stopReady) { button.classList.add('arm'); text = 'DURDUR'; }
+      else { button.hidden = true; text = 'ÇEKİLİŞ'; }
+    } else if (prizeDone(cur)) {
+      button.classList.add('next');
+      text = nextUndrawn() >= 0 ? 'SIRADAKİ ÇEKİLİŞ' : 'TÜM KAZANANLAR';
+    } else if (introFor === cur) text = 'ÇEKİLİŞİ BAŞLAT';
+    else {
+      button.classList.add('next');
+      text = firstUndrawn() >= 0 ? 'ÇEKİLİŞE BAŞLA' : 'TÜM KAZANANLAR';
+    }
     if (button.textContent !== text) button.textContent = text;
+    const introButton = $('prNext');
+    if (introButton) {
+      introButton.textContent = introFor === cur && !prizeDone(cur) && !spinning ? 'ÇEKİLİŞİ BAŞLAT' : text;
+      introButton.disabled = button.disabled;
+    }
+    const celebrateButton = $('celNext');
+    if (celebrateButton) celebrateButton.textContent = nextUndrawn() >= 0 ? 'SIRADAKİ ÇEKİLİŞ' : 'TÜM KAZANANLAR';
   }
   function showSummary() {
     $('sumgrid').replaceChildren();
@@ -472,7 +798,13 @@ function boot() {
     const total = session ? session.results.length : prizes.length;
     cur = Math.min(Math.max(cur, 0), Math.max(total - 1, 0));
     measure();
-    goTo(cur);
+    if (opened.some(count => count > 0)) {
+      goTo(cur);
+      if (prizeDone(cur)) showCelebration(cur);
+    } else {
+      showCurtain();
+      warmPrize(firstUndrawn());
+    }
     if (!session) showCommitment();
   }
   async function showCommitment() {
@@ -509,8 +841,11 @@ function boot() {
     setBusy(true);
     remember();
   }
-  async function runDraw() {
-    revealing = true;
+  async function beginSpin() {
+    if (spinning || waiting || revealing || landing) return;
+    waiting = true;
+    closeIntro();
+    introFor = -1;
     $('msg').textContent = '';
     updateButton();
     try {
@@ -518,15 +853,52 @@ function boot() {
         $('label').textContent = 'Kaynak doğrulanıyor';
         await ensureSession();
       }
+      if (prizeDone(cur)) {
+        showCelebration(cur);
+        return;
+      }
+      spinning = true;
+      stopReady = false;
+      targetSpeed = DRAW_SPEED;
+      reel.classList.remove('landed');
+      $('label').textContent = 'Kazanan belirleniyor';
+      const token = ++drawToken;
+      clearTimeout(stopTimer);
+      stopTimer = setTimeout(() => {
+        if (token === drawToken && spinning) { stopReady = true; updateButton(); }
+      }, 1500);
+    } catch (error) {
+      spinning = false;
+      stopReady = false;
+      targetSpeed = IDLE_SPEED;
+      $('label').textContent = '';
+      $('msg').textContent = error.message || 'Çekiliş yapılamadı.';
+      showIntro(cur);
+    } finally {
+      waiting = false;
+      updateButton();
+    }
+  }
+  async function finishSpin() {
+    if (!spinning || !stopReady || revealing || !session) return;
+    stopReady = false;
+    spinning = false;
+    clearTimeout(stopTimer);
+    revealing = true;
+    const token = drawToken;
+    updateButton();
+    try {
       const winners = session.results[cur].winners;
       const many = winners.length > 1;
-      targetSpeed = DRAW_SPEED;
       while ((opened[cur] || 0) < winners.length) {
+        if (token !== drawToken) return;
         const next = opened[cur] || 0;
         $('label').textContent = many ? (next + 1) + '. ödül' : 'Kazanan belirleniyor';
         reel.classList.remove('landed');
+        targetSpeed = DRAW_SPEED;
         if (next) await new Promise(resolve => setTimeout(resolve, 900));
         await landOn(winners[next].label);
+        if (token !== drawToken) return;
         reel.classList.add('landed');
         opened[cur] = next + 1;
         showPrize();
@@ -535,14 +907,41 @@ function boot() {
       $('label').textContent = 'Tebrikler!';
       targetSpeed = 0;
       remember();
+      await new Promise(resolve => setTimeout(resolve, 700));
+      if (token === drawToken && prizeDone(cur)) showCelebration(cur);
     } catch (error) {
       targetSpeed = IDLE_SPEED;
-      $('label').textContent = '';
       $('msg').textContent = error.message || 'Çekiliş yapılamadı.';
     } finally {
       revealing = false;
       updateButton();
     }
+  }
+  function mainAction() {
+    if (curtainGo) { curtainGo(); return; }
+    if (revealing || landing) return;
+    if (spinning) { if (stopReady) finishSpin(); return; }
+    if (sel >= 0) {
+      const chosen = sel;
+      const done = prizeDone(chosen);
+      goTo(chosen, !done);
+      if (done) showCelebration(chosen);
+      return;
+    }
+    if (prizeDone(cur)) {
+      const next = nextUndrawn();
+      if (next < 0) { closeCelebration(); showSummary(); return; }
+      closeCelebration();
+      playLogo(() => goTo(next, true));
+      return;
+    }
+    if (introFor !== cur) {
+      const next = firstUndrawn();
+      if (next < 0) showSummary();
+      else goTo(next, true);
+      return;
+    }
+    beginSpin();
   }
 
   $('source').href = 'kanit.html';
@@ -581,19 +980,38 @@ function boot() {
   $('clearExcluded').onclick = () => { excluded = []; renderPrep(); remember(); };
   $('addPrize').onclick = () => { prizes.push({ title: 'Yeni çekiliş', prize: 'Yeni ödül', count: 1, slots: null }); renderPrep(); };
   $('resetPrizes').onclick = () => { if (locked()) return; prizes = DEFAULT_PRIZES.map(prize => ({ ...prize })); renderPrep(); };
-  $('clearResults').onclick = () => { session = null; cur = 0; opened = []; renderPrep(); remember(); };
-  $('tostage').onclick = () => enterStage();
-  $('go').onclick = () => {
-    if (revealing || landing) return;
-    if (session && (opened[cur] || 0) >= session.results[cur].winners.length) {
-      const next = nextUndrawn();
-      if (next >= 0) goTo(next);
-      else showSummary();
-      return;
-    }
-    runDraw();
+  $('clearResults').onclick = () => { session = null; cur = 0; opened = [];
+    if (prizes.length === PREVIOUS_PRIZES.length && prizes.every((prize, index) => prize && prize.title === PREVIOUS_PRIZES[index])) prizes = DEFAULT_PRIZES.map(prize => ({ ...prize }));
+    renderPrep(); remember();
   };
-  $('setup').onclick = () => { $('sum').hidden = true; $('wrap').hidden = true; $('prep').hidden = false; targetSpeed = 0; renderPrep(); remember(); };
+  $('tostage').onclick = () => {
+    holdWake();
+    const root = document.documentElement;
+    if (!document.fullscreenElement) {
+      const request = root.requestFullscreen || root.webkitRequestFullscreen;
+      if (request) { try { const pending = request.call(root); if (pending && pending.catch) pending.catch(() => {}); } catch { /* Tam ekran reddedilirse sahne yine açılır. */ } }
+    }
+    enterStage();
+  };
+  $('go').onclick = () => mainAction();
+  $('prNext').onclick = () => mainAction();
+  $('prBack').onclick = () => backToPick();
+  document.addEventListener('visibilitychange', () => { if ($('prep').hidden) holdWake(); });
+  $('setup').onclick = () => {
+    if (revealing || landing || spinning || waiting) return;
+    closeIntro();
+    closeCelebration();
+    $('perde').hidden = true;
+    $('lo').hidden = true;
+    curtainGo = null;
+    $('sum').hidden = true;
+    $('wrap').hidden = true;
+    $('prep').hidden = false;
+    targetSpeed = 0;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    renderPrep();
+    remember();
+  };
   function saveResult() {
     if (!session) return;
     download('cekilis-sonuc.json', new TextEncoder().encode(JSON.stringify({ ...session.record, results: session.results, excluded: session.excluded }, null, 2)), 'application/json');
@@ -615,10 +1033,11 @@ function boot() {
   addEventListener('keydown', event => {
     if (!$('prep').hidden) return;
     if (event.target && (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA')) return;
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); $('go').click(); }
+    if ((event.key === 'Enter' || event.key === ' ') && curtainGo) { event.preventDefault(); curtainGo(); }
+    else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); $('go').click(); }
     else if (event.key === 'f' || event.key === 'F') $('fs').click();
     else if (event.key === 'Escape' && !document.fullscreenElement) $('setup').click();
-    else if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && $('sum').hidden && !revealing && !landing) { event.preventDefault(); goTo(cur + (event.key === 'ArrowRight' ? 1 : -1)); }
+    else if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && $('sum').hidden && !revealing && !landing && !spinning && !waiting) { event.preventDefault(); goTo(cur + (event.key === 'ArrowRight' ? 1 : -1)); }
   });
   addEventListener('resize', () => { reelH = 0; });
   let last = performance.now();
@@ -626,11 +1045,24 @@ function boot() {
     const dt = Math.min(.05, (now - last) / 1000);
     last = now;
     if (landing) {
-      const t = Math.min(1, (now - landing.start) / landing.dur);
-      pos = landing.from + (landing.to - landing.from) * (1 - Math.pow(1 - t, 3));
-      if (t >= 1) { pos = landing.to; const done = landing.resolve; landing = null; speed = 0; targetSpeed = 0; done(); }
-    } else if (!$('wrap').hidden) { speed += (targetSpeed - speed) * Math.min(1, dt * 2.5); pos += speed * dt; }
-    if (!$('wrap').hidden && $('sum').hidden) renderReel();
+      const elapsed = (now - landing.start) / 1000;
+      const slow = LAND_SLOW;
+      const drop = landing.v - slow;
+      if (elapsed < LAND_DECEL) {
+        const remaining = 1 - elapsed / LAND_DECEL;
+        pos = landing.from + slow * elapsed + drop * LAND_DECEL / 3 * (1 - remaining * remaining * remaining);
+        speed = slow + drop * remaining * remaining;
+      } else if (elapsed < LAND_DECEL + landing.cruise) {
+        pos = landing.from + landing.dist + slow * (elapsed - LAND_DECEL);
+        speed = slow;
+      } else {
+        const settle = elapsed - LAND_DECEL - landing.cruise;
+        speed = 0;
+        pos = landing.to + .14 * Math.exp(-settle * 14) * Math.sin(settle * 34);
+        if (settle >= .45) { pos = landing.to; const done = landing.resolve; landing = null; speed = 0; targetSpeed = 0; done(); }
+      }
+    } else if (!$('wrap').hidden) { speed += (targetSpeed - speed) * Math.min(1, dt * (targetSpeed > speed ? 6 : 2.5)); pos += speed * dt; }
+    if (!$('wrap').hidden && $('sum').hidden && $('pr').hidden && $('cel').hidden) renderReel();
     requestAnimationFrame(frame);
   })(last);
   try {
@@ -638,7 +1070,9 @@ function boot() {
     if (!Array.isArray(ledger)) ledger = [];
     const saved = JSON.parse(localStorage.getItem(STORE) || localStorage.getItem('limak-raffle-v3') || sessionStorage.getItem('limak-raffle-v3') || 'null');
     if (saved && Array.isArray(saved.people) && Array.isArray(saved.prizes)) {
-      people = saved.people; excluded = saved.excluded || []; prizes = saved.prizes; nextId = saved.nextId || 1;
+      people = saved.people; excluded = saved.excluded || [];
+      prizes = !saved.session && saved.prizes.length === PREVIOUS_PRIZES.length && saved.prizes.every((prize, index) => prize && prize.title === PREVIOUS_PRIZES[index]) ? DEFAULT_PRIZES.map(prize => ({ ...prize })) : saved.prizes;
+      nextId = saved.nextId || 1;
       session = saved.session; cur = saved.cur || 0;
       opened = Array.isArray(saved.opened) ? saved.opened : session && Array.isArray(session.results) ? session.results.map((prize, index) => index < cur ? prize.winners.length : index === cur ? (saved.revealed || 0) : 0) : [];
       renderPrep();

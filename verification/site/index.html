@@ -39,17 +39,22 @@
   .msg { color:#ff8a8a; font-size:1vw; }
   .go { font:inherit; font-size:1.3vw; font-weight:800; letter-spacing:.12em; padding:1.2vh 2.6vw; border-radius:99px; border:none; cursor:pointer; color:#071430; background:linear-gradient(180deg,#ffe39a,#f2c14e); box-shadow:0 6px 30px rgba(242,193,78,.35); }
   .go.next { background:linear-gradient(180deg,#9fc1ff,#4f8cff); color:#fff; }
+  .go.arm { background:linear-gradient(180deg,#ff9b8a,#e8463a); color:#fff; }
   .go:disabled { opacity:.45; cursor:default; }
+  .go[hidden] { visibility:hidden; display:inline-block !important; }
   .tools { display:flex; justify-content:flex-end; gap:.6vw; flex-wrap:wrap; }
   .tbtn { font:inherit; font-size:.85vw; background:rgba(255,255,255,.08); color:#cfe0ff; border:1px solid rgba(255,255,255,.2); border-radius:8px; padding:.6vh .8vw; cursor:pointer; text-decoration:none; }
   .strip { display:flex; width:100%; gap:.35vw; overflow:hidden; }
-  .chip { font:inherit; color:inherit; cursor:pointer; flex:1 1 0; min-width:0; overflow:hidden; text-align:left; padding:.7vh .7vw; border-radius:.7vw; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12); }
+  .chip { font:inherit; color:#fff; cursor:pointer; flex:1 1 0; min-width:0; overflow:hidden; text-align:center; padding:.7vh .3vw; border-radius:.7vw; background:rgba(4,12,32,.82); border:1px solid rgba(160,195,255,.35); }
   .chip:hover { border-color:rgba(242,193,78,.55); }
-  .chip .n { font-size:.72vw; color:#8fa3c9; font-weight:700; }
+  .chip .n { font-size:.62vw; color:#9fc1ff; font-weight:800; letter-spacing:.08em; }
   .chip .t, .chip .w { font-size:.78vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chip .t { font-weight:700; }
   .chip .w { color:#3ecf8e; font-weight:700; min-height:1.1vw; }
   .chip.cur { border-color:#f2c14e; background:rgba(242,193,78,.14); }
-  .chip.cur .n { color:#f2c14e; }
+  .chip.cur .n, .chip.cur .t { color:#f2c14e; }
+  .chip.sel { border-color:#fff; background:rgba(255,255,255,.16); }
+  .chip.sel .n { color:#fff; }
   .sum { position:absolute; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center; padding:5vh 5vw; gap:2vh; overflow:auto; background:radial-gradient(ellipse at 50% 35%, #173a7a 0%, #0f2a5c 35%, #071430 75%); }
   .sum h2 { font-size:2.2vw; }
   .sumgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(22vw,1fr)); gap:1.2vw; width:100%; }
@@ -104,6 +109,65 @@
   .startbar { position:sticky; bottom:-40px; margin:22px -36px -40px; padding:16px 36px 22px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; background:linear-gradient(180deg, rgba(7,20,48,0), #071430 35%); }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:60; display:flex; gap:12px; align-items:center; background:#0b1d42; border:1px solid rgba(242,193,78,.6); border-radius:12px; padding:10px 14px; }
   .exclude { margin-top:18px; }
+  .stage { position:relative; z-index:1; }
+  .wrap { background:#040c22; }
+  .wrap::before { content:""; position:absolute; inset:-3%; background:url(marka/cizgiler.jpg) center/cover; animation:bgDrift 40s ease-in-out infinite alternate; }
+  .wrap::after { content:""; position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse 60% 55% at 50% 50%, rgba(4,12,34,.72), rgba(4,12,34,.15) 75%); }
+  @keyframes bgDrift { from { transform:scale(1.02); } to { transform:scale(1.1) translate3d(-1.5%,-1%,0); } }
+  .reel { background:rgba(4,12,32,.62); border-color:rgba(242,193,78,.5); }
+  .reel::before { background:linear-gradient(180deg, rgba(4,12,32,.97), transparent); }
+  .reel::after { background:linear-gradient(0deg, rgba(4,12,32,.97), transparent); }
+  .pr { position:absolute; inset:0; z-index:15; overflow:hidden; display:flex; align-items:center; justify-content:center; background:radial-gradient(ellipse 60% 55% at 50% 55%, rgba(4,12,34,.25), rgba(4,12,34,.7)), url(marka/dalga.jpg) center/cover; }
+  .pr .top { position:absolute; top:6vh; left:0; right:0; text-align:center; padding:0 8vw; }
+  .pr .top .k { font-size:1.6vw; letter-spacing:.42em; color:#f2c14e; font-weight:700; }
+  .pr .top .p { font-size:3.4vw; font-weight:800; margin-top:.8vh; line-height:1.15; }
+  .pr .stagep { position:relative; width:68vmin; height:44vmin; margin-top:8vh; }
+  .pr .spin { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; animation:photoIn 1s cubic-bezier(.2,.9,.3,1) both; }
+  @keyframes photoIn { from { opacity:0; transform:translate3d(0,3vh,0) scale(.92); } }
+  .pr .obj { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
+  .pr .obj img { max-width:100%; max-height:100%; object-fit:contain; }
+  .pr.photoMode .obj img { width:100%; height:100%; object-fit:cover; border-radius:2.4vmin; border:.6vmin solid #f2c14e; box-shadow:0 30px 60px rgba(0,0,0,.6); }
+  .pr.photoMode .obj img.plogo { position:absolute; left:50%; bottom:-6.5vmin; width:auto; height:13vmin; max-width:48vmin; object-fit:contain; transform:translateX(-50%); background:#fff; padding:1.4vmin 2.6vmin; border:.4vmin solid #f2c14e; border-radius:1.8vmin; }
+  .pr.appleMode { background:#fff; color:#1d1d1f; }
+  .pr.appleMode .top .k { color:#1d1d1f; letter-spacing:0; font-weight:600; }
+  .pr.appleMode .top .p { color:#1d1d1f; font-size:5vw; text-shadow:none; }
+  .pr.appleMode .stagep, .pr.filmMode .stagep { width:auto; max-width:90vw; height:min(58vh, calc(84vw / (var(--ar, 1)))); aspect-ratio:var(--ar, 1); margin-top:14vh; }
+  .pr.appleMode .obj video, .pr.filmMode .obj video { width:100%; height:100%; object-fit:contain; background:var(--bg, transparent); }
+  .pr.filmMode .obj video { object-fit:cover; border-radius:2vmin; border:.5vmin solid #f2c14e; background:#000; }
+  .pr .prBtns { position:absolute; left:50%; bottom:5vh; transform:translateX(-50%); display:flex; gap:1vw; z-index:5; }
+  .prBack { font:inherit; font-size:1.05vw; font-weight:700; padding:1.2vh 1.6vw; border-radius:99px; cursor:pointer; color:#fff; background:rgba(4,12,32,.82); border:1px solid rgba(255,255,255,.55); }
+  .cel { position:absolute; inset:0; z-index:16; overflow:hidden; display:flex; align-items:center; justify-content:center; text-align:center; background:#040c22; }
+  .cel .bg { position:absolute; inset:-3%; background:url(marka/cizgiler.jpg) center/cover; animation:bgDrift 30s ease-in-out infinite alternate; }
+  .cel .bg.m { transform:scaleX(-1); animation:none; opacity:.9; }
+  .cel .shade { position:absolute; inset:0; background:radial-gradient(ellipse 50% 42% at 50% 47%, rgba(4,12,34,.85), rgba(4,12,34,.2) 70%); }
+  .cel video.kt { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; mix-blend-mode:screen; opacity:0; pointer-events:none; }
+  .cel video.kt.on { opacity:1; }
+  .cel .txt { position:relative; z-index:2; display:flex; flex-direction:column; align-items:center; margin-top:-4vh; max-width:86vw; }
+  .cel .k { font-size:2vw; letter-spacing:.55em; font-weight:800; color:#f2c14e; }
+  .cel .rule { width:34vw; height:2px; margin:2vh 0; background:linear-gradient(90deg, transparent, #f2c14e, transparent); }
+  .cel .nm { font-size:6.4vw; font-weight:800; line-height:1.05; color:#fff; text-shadow:0 4px 30px rgba(0,0,0,.55); }
+  .cel .names.many .nm { font-size:4vw; }
+  .cel .co { font-size:1.7vw; font-weight:700; letter-spacing:.04em; color:#d6e2fa; text-transform:uppercase; margin-top:1vh; }
+  .cel .pz { font-size:2.2vw; font-weight:700; color:#ffe39a; margin-top:.4vh; }
+  .cel .pz small { display:block; font-size:.95vw; letter-spacing:.4em; color:#a9bce0; font-weight:700; margin-bottom:.6vh; }
+  .cel .proof { margin-top:2vh; font-size:.85vw; color:#c8d6f0; line-height:1.4; }
+  .cel .proof a { color:#f2c14e; }
+  .cel .gift { position:absolute; bottom:0; height:32vh; width:auto; z-index:2; pointer-events:none; }
+  .cel .gift.l { left:2vw; } .cel .gift.r { right:3vw; height:26vh; }
+  .cel .glow { position:absolute; bottom:8vh; width:36vh; height:36vh; margin-left:-18vh; border-radius:50%; pointer-events:none; opacity:0; background:radial-gradient(circle, rgba(255,236,170,.9), rgba(242,193,78,0) 65%); }
+  .cel .glow.gl { left:calc(3vw + 18vh); } .cel .glow.gr { left:calc(100% - 4vw - 18vh); }
+  .cel .glow.go1 { animation:glowBurst 1.4s ease-out both; }
+  @keyframes glowBurst { 0% { opacity:0; transform:scale(.3); } 20% { opacity:1; } 100% { opacity:0; transform:scale(2); } }
+  .cel .nx { position:absolute; left:50%; bottom:4vh; transform:translateX(-50%); z-index:3; }
+  .lgo { display:none; position:absolute; top:2.4vh; left:2.2vw; z-index:17; height:5.2vw; max-height:10vh; pointer-events:none; }
+  .lgo img { height:100%; width:auto; display:block; }
+  .cel:not([hidden]) ~ .lgo { display:block; }
+  .perde { position:fixed; inset:0; z-index:90; background:#1a0204 url(marka/perde-kapali-1080.jpg) center/cover; cursor:pointer; }
+  .perde video { width:100%; height:100%; object-fit:contain; display:block; background:#02060f; }
+  .perde.out { opacity:0; pointer-events:none; transition:opacity .8s ease; }
+  .lo { position:fixed; inset:0; z-index:80; background:#030e24; cursor:pointer; }
+  .lo video { width:100%; height:100%; object-fit:cover; display:block; }
+  .lo.out { opacity:0; pointer-events:none; transition:opacity .7s ease; }
 </style>
 </head>
 <body>
@@ -144,6 +208,18 @@
     </div>
     <div class="msg" id="auditMsg"></div>
   </div>
+  <div class="pr intro" id="pr" hidden>
+    <div class="top"><div class="k" id="prKicker"></div><div class="p" id="prName"></div></div>
+    <div class="stagep"><div class="spin"><div class="obj" id="prObj"></div></div></div>
+    <div class="prBtns">
+      <button class="prBack" id="prBack" type="button">Başka ödül seç</button>
+      <button class="go" id="prNext" type="button">ÇEKİLİŞİ BAŞLAT</button>
+    </div>
+  </div>
+  <div class="cel" id="cel" hidden></div>
+  <div class="lo" id="lo" hidden><video muted playsinline preload="none" src="marka/limak-one-gecis.mp4"></video></div>
+  <div class="perde" id="perde" hidden><video muted playsinline preload="none" poster="marka/perde-kapali-1080.jpg" src="marka/perde-acilis-1080.mp4"></video></div>
+  <div class="lgo" aria-hidden="true"><img src="marka/limak-one-slogan-beyaz.png" alt=""></div>
   <canvas id="fx"></canvas>
 </div>
 <div class="prep" id="prep">
