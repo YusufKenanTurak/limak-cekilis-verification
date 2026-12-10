@@ -18,6 +18,6 @@ jobs:
           npm audit --audit-level=moderate
           for script in *.js site/*.js; do node --check "$script"; done
           npm test
+          bash test-deploy-gate.sh
           docker build -t limak-verifier:test .
           docker run --rm --entrypoint node limak-verifier:test -e "require('./registry')"
-

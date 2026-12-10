@@ -11,6 +11,9 @@ const plan = {drawId:'vector',algorithm:f.version,provider:f.chain.hash,round:be
 test('quicknet known-answer and offline independent checkpoints',async()=>{
   const result = await f.outcome(plan,ids,seed,beacon);
   assert.deepEqual(result.indexes,[1,2]);
+  const {calculate}=require('./browser-check');
+  assert.deepEqual(await calculate({plan,ids,seed,beacon,result}),result.winners);
+  await assert.rejects(calculate({plan,ids,seed,beacon,result:{...result,winners:[]}}));
   const key = generateKeyPairSync('ed25519');
   const pub = key.publicKey.export({type:'spki',format:'pem'});
   const planHash = f.hash(f.encoded(f.planTuple(plan)));

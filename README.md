@@ -25,3 +25,5 @@ Kapanışta snapshot çalıştırın. Quicknet turu kapanıştan en az beş daki
 ## Güven sınırı
 
 GitHub yayın zamanları ve değişmez release asset'leri kayıt otoritesidir. İmzalı build kaynağı ve değişiklik geçmişi kamuya açıktır. Denetçiler kayıtları bağımsız ortamlarında arşivleyebilir. Tek yöneticili model kayıtların kasıtlı eksik bırakılmasını, hizmetin durdurulmasını, deponun silinmesini veya gelecekteki yönetim kurallarının değiştirilmesini önleyemez. Drand erişilemezse aynı tur beklenir. Alternatif tur veya yerel seed ile sonuç oluşturulmaz. Kodun yayımlanması üçüncü taraf medya veya şirket yazılımı için lisans vermez.
+
+İndirilen sonuç ZIP içindeki record.json dosyasını karşılaştırmak için komuta --bundle=record.json ekleyin. Günlük checkpoint workflow'u tüm çekiliş release kayıtlarını bir hash zincirinde toplar, GitHub Actions attestation ile imzalar, temiz bir dizine indirir ve sonuçları geri yükleme sırasında hesaplar. İdari bağımsızlık isteyen denetçiler arşivi ayrı hesapta saklamalıdır.

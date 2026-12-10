@@ -1,20 +1,20 @@
 {
   "name": "limak-draw-verifier",
-  "version": "1.0.0",
-  "description": "",
+  "version": "1.1.0",
+  "description": "Public draw protocol and verification tools",
   "main": "draw-verifier.js",
-  "directories": {
-    "test": "test"
-  },
   "scripts": {
     "test": "node --test *.test.js",
-    "verify:draw": "node draw-verifier.js"
+    "verify:draw": "node draw-verifier.js",
+    "build": "esbuild browser-check.js --bundle --platform=browser --alias:drand-client=./node_modules/drand-client/build/esm/index.mjs --outfile=site/browser-check.bundle.js"
   },
-  "keywords": [],
-  "author": "",
   "license": "UNLICENSED",
   "type": "commonjs",
   "dependencies": {
+    "buffer": "6.0.3",
     "drand-client": "1.4.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

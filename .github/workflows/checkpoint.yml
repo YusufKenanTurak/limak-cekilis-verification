@@ -1,0 +1,36 @@
+name: Checkpoint and restore
+on:
+  schedule:
+    - cron: '37 1 * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  checkpoint:
+    if: github.repository == 'YusufKenanTurak/limak-cekilis-verification' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - working-directory: verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm ci --ignore-scripts
+          node archive.js export ../checkpoint.json
+      - uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661
+        with:
+          subject-path: checkpoint.json
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="checkpoint-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" checkpoint.json --target "$GITHUB_SHA" --title "$tag" --notes "Signed draw history"
+          mkdir restored
+          gh release download "$tag" --dir restored
+          gh attestation verify restored/checkpoint.json -R "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --source-ref refs/heads/main --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/checkpoint.yml" --deny-self-hosted-runners
+          node verification/archive.js restore restored/checkpoint.json
