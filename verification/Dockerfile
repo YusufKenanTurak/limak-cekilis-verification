@@ -2,7 +2,7 @@ FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf0
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --ignore-scripts
-COPY browser-check.js public-draw.js raffle-browser.js ./
+COPY browser-check.js public-draw.js text.js roster.js excel-list.js draw-session.js raffle-browser.js ./
 COPY site ./site
 RUN npm run build
 
