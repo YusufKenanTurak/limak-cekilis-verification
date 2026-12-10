@@ -2,12 +2,14 @@
 /*
   Kazananı seçen tek fonksiyon winnersFromBeacon'dır.
 
-  Girdi dörtlüdür: algoritma kimliği, çekilişe giren kişilerin kanonik özeti,
-  drand tur numarası ve o turun yayımlanmış rastgeleliği.
-  Aynı dörtlü her hesapta aynı isimleri verir. Sayfada ikinci bir seçim yolu yoktur.
+  Girdi: algoritma kimliği, çekilişe giren kişilerin kanonik özeti,
+  duyurulan tur, ondan sonraki tur ve o turun imzası doğrulanmış rastgeleliği.
+  Aynı değerler her hesapta aynı isimleri verir. Sayfada ikinci bir seçim yolu yoktur.
 
-  Düğme, basıldığı anda yayımlanmış olan son drand quicknet turunu kullanır.
-  Tur için bekleme yoktur. Ekrandaki doğrulama numarası bu turdur.
+  Liste, o anda katılımcı olarak yüklenen kişilerdir. Hariç listedekiler özete girmez.
+  Düğme önce listeyi kilitler ve yayımlanmış son tur numarasını okur.
+  Seçim bu numaranın bir sonraki turuyla yapılır. O tur, numara okunurken yoktur.
+  Aynı liste özeti ikinci bir tur almaz; ilk kayıt durur.
   İmza, aşağıdaki sabit açık anahtarla doğrulanmadan seçim yapılmaz.
   Seçim reddetmeli örnekleme kullanır: üst kuyruk atılır, modulo sapması oluşmaz.
   Bir kişi bir çekilişte yalnız bir ödül alır. Aynı çekilişte birden fazla ödül,
@@ -83,19 +85,31 @@ function beaconOf(beacon) {
   return { round: beacon.round, randomness: beacon.randomness };
 }
 
-async function prepare(people, prizes, beacon) {
+function targetRound(latest) {
+  if (!Number.isSafeInteger(latest) || latest < 1) throw Error('Tur numarası doğrulanamadı.');
+  return latest + 1;
+}
+
+async function commitList(people, prizes) {
   const list = canonicalPeople(people);
   const prizeList = canonicalPrizes(prizes);
+  return { people: list, prizes: prizeList, listHash: await listHash(list, prizeList) };
+}
+
+async function prepare(people, prizes, beacon) {
   const source = beaconOf(beacon);
-  const needed = prizeList.reduce((sum, prize) => sum + prize.count, 0);
-  if (list.length < needed) throw Error('Katılımcı sayısı kazanan sayısından az.');
+  if (source.round < 2) throw Error('Kayıt doğrulanamadı.');
+  const committed = await commitList(people, prizes);
+  const needed = committed.prizes.reduce((sum, prize) => sum + prize.count, 0);
+  if (committed.people.length < needed) throw Error('Katılımcı sayısı kazanan sayısından az.');
   return {
     algorithm: VERSION,
     provider: CHAIN,
+    announcedRound: source.round - 1,
     round: source.round,
-    people: list,
-    prizes: prizeList,
-    listHash: await listHash(list, prizeList)
+    people: committed.people,
+    prizes: committed.prizes,
+    listHash: committed.listHash
   };
 }
 
@@ -123,7 +137,7 @@ async function chooseOrder(length, count, domain) {
 
 async function winnersFromBeacon(record, beacon) {
   const source = beaconOf(beacon);
-  if (!record || record.algorithm !== VERSION || record.provider !== CHAIN || source.round !== record.round) throw Error('Kayıt doğrulanamadı.');
+  if (!record || record.algorithm !== VERSION || record.provider !== CHAIN || !Number.isSafeInteger(record.announcedRound) || record.round !== record.announcedRound + 1 || source.round !== record.round) throw Error('Kayıt doğrulanamadı.');
   const people = canonicalPeople(record.people);
   const prizes = canonicalPrizes(record.prizes);
   if (JSON.stringify(people) !== JSON.stringify(record.people) || JSON.stringify(prizes) !== JSON.stringify(record.prizes)) throw Error('Liste değiştirilmiş.');
@@ -149,5 +163,5 @@ async function winnersFromBeacon(record, beacon) {
 
 module.exports = {
   VERSION, CHAIN, PUBLIC_KEY, SCHEME, canonicalPeople, canonicalPrizes, rejectionLimit,
-  prepare, winnersFromBeacon, listHash, chooseOrder
+  prepare, winnersFromBeacon, listHash, chooseOrder, commitList, targetRound
 };
