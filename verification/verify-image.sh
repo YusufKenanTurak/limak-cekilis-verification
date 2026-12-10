@@ -9,4 +9,3 @@ done
 skopeo inspect --raw oci-archive:image.oci.tar > checked-manifest
 cmp checked-manifest manifest.json
 skopeo copy oci-archive:image.oci.tar docker-daemon:limak-verified:run
-
