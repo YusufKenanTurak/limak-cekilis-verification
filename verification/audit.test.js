@@ -47,9 +47,13 @@ test('Sahne tur beklemez ve kilit istemez', () => {
   assert.match(page, /ar: '1098\/618'/);
   assert.match(html, /\.pr\.filmMode \.stagep \{ aspect-ratio:16\/9/);
   assert.match(html, /\.pr\.appleMode \{ background:var\(--bg,#fff\)/);
-  for (const name of ['01-iphone-17-1080.mp4', '01-iphone-duo.mp4', '02-ipad.mp4', '03-airpods.mp4', '04-kahve.mp4', '05-dyson.mp4']) {
+  for (const name of ['01-iphone-17-1080.mp4', '01-iphone-duo.mp4', '02-ipad.mp4', '02-ipad.svg', '03-airpods.mp4', '03-airpods.png', '04-kahve.mp4', '04-kahve.png', '05-dyson.mp4', '05-macbook.png', '06-kulaklik.png', '07-spa.jpg', '08-otel.jpg', '09-ps5.png', '10-cek.svg', '11-yarim-altin.png']) {
     assert.equal(fs.existsSync('site/odul-gorselleri/' + name), true, name);
   }
+  assert.match(page, /07-spa\.jpg/);
+  assert.match(page, /11-yarim-altin\.png/);
+  assert.match(page, /05-macbook\.png/);
+  assert.match(html, /id="prShine"/);
   assert.match(html, /perde-acilis-1080\.mp4/);
   assert.match(html, /id="perde"/);
   assert.match(html, /id="pr"/);
