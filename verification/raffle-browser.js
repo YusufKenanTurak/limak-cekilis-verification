@@ -2,8 +2,16 @@
 const { Buffer } = require('buffer');
 const { fetchBeacon } = require('drand-client');
 const draw = require('./public-draw');
+const roster = require('./roster');
+const excel = require('./excel-list');
+const { createSession } = require('./draw-session');
 globalThis.Buffer ??= Buffer;
 
+const SOURCE = 'https://github.com/YusufKenanTurak/limak-cekilis-verification/blob/main/verification/public-draw.js';
+const STORE = 'limak-raffle-v3';
+const IDLE_SPEED = 7;
+const DRAW_SPEED = 32;
+const LAND_MS = 4500;
 const DEFAULT_PRIZES = [
   ['iPhone Duo Çekilişi', 'iPhone Duo'],
   ['iPad Air Çekilişi', 'iPad Air'],
@@ -15,137 +23,270 @@ const DEFAULT_PRIZES = [
   ['Limak Ambassadore Otel Tatili Çekilişi', 'Limak Ambassadore Otel 2 Gece Konaklama'],
   ['PlayStation 5 Çekilişi', 'PlayStation 5'],
   ['Alışveriş Çeki Çekilişi', '20.000 TL Alışveriş Çeki']
-].map(([title, prize]) => ({ title, prize, count: 1 }));
-const STORE = 'limak-public-draw-v2';
-const IDLE_SPEED = 7;
-const DRAW_SPEED = 32;
-const LAND_MS = 4500;
+].map(([title, prize]) => ({ title, prize, count: 1, slots: null }));
 
-async function officialBeacon(round) {
+async function verifiedBeacon(round) {
   const response = await fetch('https://api.drand.sh/' + draw.CHAIN + '/public/' + round);
-  if (!response.ok) throw Error('Tur henüz açıklanmadı.');
+  if (!response.ok) throw Error('Rastgelelik kaynağına ulaşılamadı.');
   const body = await response.json();
   const beacon = await fetchBeacon({
     options: { disableBeaconVerification: false },
     get: async () => body,
-    chain: () => ({ info: async () => ({ public_key: draw.PUBLIC_KEY, schemeID: 'bls-unchained-g1-rfc9380' }) })
+    chain: () => ({ info: async () => ({ public_key: draw.PUBLIC_KEY, schemeID: draw.SCHEME }) })
   }, round);
   if (beacon.round !== round || !/^[0-9a-f]{64}$/.test(beacon.randomness)) throw Error('Drand imzası doğrulanamadı.');
   return { round: beacon.round, randomness: beacon.randomness };
 }
 
-function peopleFromText(text) {
-  return text.split(/\r?\n/).map(line => {
-    const row = line.trim();
-    if (!row) return '';
-    if (!/[;,]/.test(row)) return row;
-    const cells = row.split(/[;,]/).map(cell => cell.trim().replace(/^"|"$/g, ''));
-    if (/^(ad|isim|name)$/i.test(cells[0])) return '';
-    return cells.length > 1 && cells[1] && !/^soyad$/i.test(cells[1]) ? (cells[0] + ' ' + cells[1]).trim() : cells[0];
-  }).filter(Boolean);
+async function latestBeacon() {
+  const response = await fetch('https://api.drand.sh/' + draw.CHAIN + '/public/latest');
+  if (!response.ok) throw Error('Rastgelelik kaynağına ulaşılamadı.');
+  const body = await response.json();
+  return verifiedBeacon(body.round);
 }
 
 function boot() {
   const $ = id => document.getElementById(id);
+  let people = [];
+  let excluded = [];
   let prizes = DEFAULT_PRIZES.map(prize => ({ ...prize }));
-  let record = null;
-  let results = null;
+  let nextId = 1;
+  let session = null;
   let cur = 0;
   let revealed = 0;
-  let phase = 'prep';
   let revealing = false;
+  let report = null;
   let names = [' '];
   let pos = 0;
   let speed = 0;
   let targetSpeed = 0;
   let landing = null;
+  let toastTimer = 0;
   const reel = $('reel');
   const items = Array.from({ length: 7 }, () => { const el = document.createElement('div'); el.className = 'item'; reel.appendChild(el); return el; });
   let reelH = 0;
   let itemH = 0;
-  const parts = [];
+  const bits = [];
   let fxOn = false;
   let fxLast = 0;
   const canvas = $('fx');
   const context = canvas.getContext('2d');
 
-  function clock(ms) {
-    return new Date(ms).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  function labelOf(person) {
+    return person.company ? person.name + ' · ' + person.company : person.name;
   }
-  function say(text, kind) {
-    $('lockNote').className = 'note' + (kind ? ' ' + kind : '');
-    $('lockNote').textContent = text;
+  function pool() { return roster.eligible(people, excluded); }
+  function winnerTotal() {
+    return prizes.reduce((sum, prize) => sum + (prize.slots ? prize.slots.length : Number(prize.count) || 0), 0);
   }
-  function readPrizes() {
-    $('prizes').querySelectorAll('.product').forEach(input => { prizes[input.dataset.i].prize = input.value; });
-    $('prizes').querySelectorAll('.title').forEach(input => { prizes[input.dataset.i].title = input.value; });
-    $('prizes').querySelectorAll('.count').forEach(input => { prizes[input.dataset.i].count = Number(input.value); });
-    return prizes.filter(prize => prize.title.trim() && prize.prize.trim());
+  function locked() { return !!session; }
+  function remember() {
+    try { sessionStorage.setItem(STORE, JSON.stringify({ people, excluded, prizes, nextId, session, cur, revealed, onStage: $('prep').hidden })); }
+    catch { /* Görünür liste durur; tarayıcı kotası doluysa kayıt atlanır. */ }
+  }
+  function download(filename, bytes, type) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([bytes], { type }));
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+  }
+  function toast(text, undo) {
+    $('toastText').textContent = text;
+    $('toast').hidden = false;
+    $('toastBtn').onclick = () => { undo(); $('toast').hidden = true; };
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $('toast').hidden = true; }, 7000);
+  }
+  function adopt(result) {
+    people = result.people.map(person => person.id ? person : { id: nextId++, ...person });
+    report = result;
+  }
+  function setBusy(busy) {
+    ['addxl', 'file', 'samplePeople', 'exportPeople', 'clearpeople', 'addone', 'newname', 'surname', 'company', 'excludedFile', 'sampleExcluded', 'clearExcluded', 'addPrize', 'resetPrizes'].forEach(id => { $(id).disabled = busy; });
+    $('clearResults').hidden = !busy;
+  }
+  function renderReport() {
+    $('report').replaceChildren();
+    if (!report) return;
+    const note = document.createElement('div');
+    if (report.error) {
+      note.className = 'note err';
+      note.textContent = report.src + ' yüklenemedi: ' + report.error;
+    } else {
+      note.className = 'note ' + (report.duplicates.length ? 'warn' : 'ok');
+      note.textContent = report.src + ': ' + report.added.length + ' kişi eklendi.' + (report.duplicates.length ? ' ' + report.duplicates.length + ' kayıt zaten vardı.' : '');
+      if (report.duplicates.length) {
+        const list = document.createElement('div');
+        list.className = 'muted';
+        list.textContent = report.duplicates.map(labelOf).join(', ');
+        note.appendChild(list);
+        const again = document.createElement('button');
+        again.className = 'b';
+        again.type = 'button';
+        again.textContent = 'Bunlar farklı kişiler, yine de ekle';
+        again.onclick = () => { adopt(roster.addPeople(people, report.duplicates, true)); report = { ...report, added: report.duplicates, duplicates: [], src: report.src }; renderReport(); renderPrep(); remember(); };
+        note.appendChild(again);
+      }
+    }
+    $('report').appendChild(note);
+  }
+  function renderPeople() {
+    const list = $('people');
+    list.replaceChildren();
+    const query = $('search').value;
+    const hits = people.filter(person => roster.matches(person, query));
+    if (!people.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Liste boş. Excel yükleyin ya da kişi ekleyin.'; list.appendChild(empty); return; }
+    if (!hits.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Eşleşen kişi yok.'; list.appendChild(empty); return; }
+    const blocked = new Set(excluded.map(roster.personKey));
+    hits.slice(0, 200).forEach(person => {
+      const row = document.createElement('div');
+      row.className = 'person';
+      const index = document.createElement('span');
+      index.className = 'i';
+      index.textContent = String(people.indexOf(person) + 1);
+      const name = document.createElement('span');
+      name.className = 'nm';
+      name.textContent = labelOf(person);
+      row.append(index, name);
+      if (blocked.has(roster.personKey(person))) { const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = 'HARİÇ'; row.appendChild(tag); }
+      const remove = document.createElement('button');
+      remove.className = 'x';
+      remove.type = 'button';
+      remove.textContent = '✕';
+      remove.disabled = locked();
+      remove.onclick = () => {
+        const removed = roster.removePerson(people, person.id);
+        people = removed.people;
+        renderPrep();
+        remember();
+        toast(removed.removed.name + ' çıkarıldı.', () => { people.splice(removed.index, 0, removed.removed); renderPrep(); remember(); });
+      };
+      row.appendChild(remove);
+      list.appendChild(row);
+    });
   }
   function renderPrizes() {
     $('prizes').replaceChildren();
     prizes.forEach((prize, index) => {
-      const row = document.createElement('div');
-      row.className = 'prize-row';
+      const block = document.createElement('div');
+      block.className = 'prize-block';
+      const head = document.createElement('div');
+      head.className = 'prize-head';
       const no = document.createElement('div');
       no.className = 'no';
+      no.style.color = '#f2c14e';
+      no.style.fontWeight = '800';
       no.textContent = String(index + 1);
-      const product = document.createElement('input');
-      product.className = 'in product';
-      product.dataset.i = String(index);
-      product.value = prize.prize;
       const title = document.createElement('input');
-      title.className = 'in title';
-      title.dataset.i = String(index);
+      title.className = 'in';
       title.value = prize.title;
+      title.disabled = locked();
+      title.oninput = () => { prize.title = title.value; };
       const count = document.createElement('input');
-      count.className = 'in count';
+      count.className = 'in';
       count.type = 'number';
       count.min = '1';
       count.max = '20';
-      count.dataset.i = String(index);
-      count.value = String(prize.count);
+      count.value = String(prize.slots ? prize.slots.length : prize.count);
+      count.disabled = locked() || !!prize.slots;
+      count.onchange = () => { prize.count = Math.max(1, Math.min(20, Number.parseInt(count.value, 10) || 1)); count.value = String(prize.count); renderPrep(); };
       const remove = document.createElement('button');
       remove.className = 'x';
       remove.type = 'button';
-      remove.dataset.i = String(index);
       remove.textContent = '✕';
-      row.append(no, product, title, count, remove);
-      $('prizes').appendChild(row);
+      remove.disabled = locked();
+      remove.onclick = () => { prizes.splice(index, 1); renderPrep(); };
+      head.append(no, title, count, remove);
+      block.appendChild(head);
+      const products = prize.slots || [prize.prize];
+      products.forEach((value, productIndex) => {
+        const row = document.createElement('div');
+        row.className = 'product-row';
+        const mark = document.createElement('span');
+        mark.className = 'muted';
+        mark.textContent = String(productIndex + 1);
+        const input = document.createElement('input');
+        input.className = 'in';
+        input.value = value;
+        input.disabled = locked();
+        input.oninput = () => {
+          if (prize.slots) { prize.slots[productIndex] = input.value; prize.prize = prize.slots[0]; }
+          else prize.prize = input.value;
+        };
+        row.append(mark, input);
+        if (prize.slots) {
+          const drop = document.createElement('button');
+          drop.className = 'x';
+          drop.type = 'button';
+          drop.textContent = '×';
+          drop.disabled = locked();
+          drop.onclick = () => {
+            prize.slots.splice(productIndex, 1);
+            if (prize.slots.length < 2) { prize.prize = prize.slots[0] || prize.prize; prize.count = 1; prize.slots = null; }
+            else { prize.prize = prize.slots[0]; prize.count = prize.slots.length; }
+            renderPrep();
+          };
+          row.appendChild(drop);
+        }
+        block.appendChild(row);
+      });
+      const add = document.createElement('button');
+      add.className = 'b';
+      add.type = 'button';
+      add.textContent = 'Aynı çekilişe ödül ekle';
+      add.disabled = locked() || products.length >= 20;
+      add.onclick = () => {
+        prize.slots = prize.slots ? prize.slots.slice() : [prize.prize];
+        prize.slots.push('Yeni ödül');
+        prize.count = prize.slots.length;
+        prize.prize = prize.slots[0];
+        renderPrep();
+      };
+      block.appendChild(add);
+      $('prizes').appendChild(block);
     });
   }
-  function paintCount() {
-    $('pcount').textContent = String(peopleFromText($('names').value).length);
+  function renderExcluded() {
+    $('excludedCount').textContent = excluded.length.toLocaleString('tr-TR');
+    $('excludedNote').textContent = excluded.length ? 'kişi havuzun dışında' : 'hariç liste yok';
+    $('clearExcluded').hidden = !excluded.length;
+    $('excludedPreview').textContent = excluded.slice(0, 8).map(labelOf).join(', ');
   }
-  function download(value) {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
-    link.download = 'limak-cekilis-kilit.json';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+  function renderPrep() {
+    const active = pool();
+    $('pcount').textContent = people.length.toLocaleString('tr-TR');
+    $('pcountNote').textContent = excluded.length ? active.length + ' kişi çekilişte' : '';
+    $('wtotal').textContent = prizes.length + ' çekiliş · ' + winnerTotal() + ' ödül';
+    const problem = !prizes.length ? 'En az bir çekiliş ekleyin.'
+      : prizes.some(prize => prize.slots ? prize.slots.some(slot => !String(slot).trim()) || !prize.title.trim() : !String(prize.prize).trim() || !prize.title.trim()) ? 'Ödül adlarını doldurun.'
+      : !people.length ? 'Önce katılımcı listesini yükleyin.'
+      : active.length < winnerTotal() ? 'Kazanan sayısından az uygun kişi var.'
+      : '';
+    $('startNote').textContent = problem || (active.length + ' kişi · ' + winnerTotal() + ' ödül hazır. Bir kişi bir ödül alır.');
+    $('tostage').disabled = !!problem;
+    setBusy(locked());
+    renderPeople();
+    renderPrizes();
+    renderExcluded();
   }
-  function remember() {
-    try { sessionStorage.setItem(STORE, JSON.stringify(record)); } catch {}
+  async function importFiles(files, asExcluded) {
+    for (const file of files) {
+      try {
+        const incoming = await excel.readRosterFile(file.name, new Uint8Array(await file.arrayBuffer()));
+        if (asExcluded) {
+          excluded = roster.addPeople([], incoming).people;
+          report = null;
+        } else adopt(Object.assign(roster.addPeople(people, incoming), { src: file.name }));
+      } catch (error) { report = { error: error.message, src: file.name }; }
+    }
+    renderReport();
+    renderPrep();
+    remember();
   }
-  function setLocked(locked) {
-    $('names').disabled = locked;
-    $('prizes').querySelectorAll('input,button').forEach(el => { el.disabled = locked; });
-    $('addPrize').disabled = locked;
-    $('peopleFile').disabled = locked;
-    $('clearPeople').disabled = locked;
-    $('resetPrizes').disabled = locked;
-    $('lockBtn').disabled = locked;
-    $('fresh').hidden = !locked;
-    $('resume').hidden = !locked;
-  }
-  function measure() {
-    reelH = reel.clientHeight;
-    itemH = items[0].offsetHeight || reelH / 3;
-  }
+  function measure() { reelH = reel.clientHeight; itemH = items[0].offsetHeight || reelH / 3; }
   function renderReel() {
     if (!reelH) measure();
-    const height = reelH;
-    const row = itemH;
     const base = Math.floor(pos);
     const frac = pos - base;
     items.forEach((el, index) => {
@@ -153,7 +294,7 @@ function boot() {
       const name = names[((base + off) % names.length + names.length) % names.length];
       const dist = Math.abs(off - frac);
       if (el.textContent !== name) el.textContent = name;
-      el.style.transform = 'translate3d(0,' + (height / 2 - row / 2 + (off - frac) * row).toFixed(2) + 'px,0) scale(' + (1 - Math.min(dist, 2) * .14).toFixed(4) + ')';
+      el.style.transform = 'translate3d(0,' + (reelH / 2 - itemH / 2 + (off - frac) * itemH).toFixed(2) + 'px,0) scale(' + (1 - Math.min(dist, 2) * .14).toFixed(4) + ')';
       el.style.opacity = Math.max(0, 1 - dist * .38).toFixed(3);
       el.classList.toggle('mid', off === 0 && frac < .01);
     });
@@ -169,93 +310,12 @@ function boot() {
       landing = { from: pos, to, start: performance.now(), dur: LAND_MS, resolve };
     });
   }
-  function addCard(name, number, many) {
-    const card = document.createElement('div');
-    card.className = 'card';
-    const no = document.createElement('div');
-    no.className = 'no';
-    no.textContent = many ? number + '. KAZANAN' : 'KAZANAN';
-    const nm = document.createElement('div');
-    nm.className = 'nm';
-    nm.textContent = name;
-    card.append(no, nm);
-    $('winners').appendChild(card);
-  }
-  function shownWinners(index) {
-    if (!results || !results[index]) return [];
-    if (index < cur) return results[index].winners;
-    if (index === cur) return results[index].winners.slice(0, revealed);
-    return [];
-  }
-  function renderStrip() {
-    $('strip').replaceChildren();
-    record.prizes.forEach((prize, index) => {
-      const chip = document.createElement('div');
-      chip.className = 'chip' + (index === cur ? ' cur' : '');
-      const n = document.createElement('div');
-      n.className = 'n';
-      n.textContent = String(index + 1);
-      const t = document.createElement('div');
-      t.className = 't';
-      t.textContent = prize.title;
-      const w = document.createElement('div');
-      w.className = 'w';
-      w.textContent = shownWinners(index).join(', ');
-      chip.append(n, t, w);
-      $('strip').appendChild(chip);
-    });
-  }
-  function updateButton() {
-    const left = record.roundAt - Date.now();
-    const button = $('go');
-    button.classList.toggle('next', phase === 'result');
-    if (revealing) { button.disabled = true; button.textContent = 'ÇEKİLİŞ'; return; }
-    if (left > 0) {
-      phase = 'wait';
-      const total = Math.ceil(left / 1000);
-      const next = Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
-      button.disabled = true;
-      if (button.textContent !== next) button.textContent = next;
-      if ($('label').textContent !== 'Tur bekleniyor') $('label').textContent = 'Tur bekleniyor';
-      return;
-    }
-    if (phase === 'wait') phase = 'idle';
-    if (phase === 'result') {
-      button.disabled = false;
-      const next = cur < record.prizes.length - 1 ? 'SIRADAKİ ÇEKİLİŞ' : 'TÜM KAZANANLAR';
-      if (button.textContent !== next) button.textContent = next;
-      return;
-    }
-    phase = 'idle';
-    button.disabled = false;
-    if (button.textContent !== 'ÇEKİLİŞİ BAŞLAT') button.textContent = 'ÇEKİLİŞİ BAŞLAT';
-    if (!$('label').classList.contains('pulse')) $('label').textContent = '';
-  }
-  function showSummary() {
-    $('sumgrid').replaceChildren();
-    record.prizes.forEach((prize, index) => {
-      const card = document.createElement('div');
-      card.className = 'sumcard';
-      const n = document.createElement('div');
-      n.className = 'n';
-      n.textContent = 'ÇEKİLİŞ ' + (index + 1);
-      const t = document.createElement('div');
-      t.className = 't';
-      t.textContent = prize.title;
-      card.append(n, t);
-      const winners = shownWinners(index);
-      if (!winners.length) { const wait = document.createElement('div'); wait.className = 'w'; wait.textContent = 'Henüz çekilmedi'; card.appendChild(wait); }
-      winners.forEach(name => { const row = document.createElement('div'); row.className = 'w'; row.textContent = name; card.appendChild(row); });
-      $('sumgrid').appendChild(card);
-    });
-    $('sum').hidden = false;
-  }
   function burst() {
     const ratio = devicePixelRatio || 1;
     canvas.width = innerWidth * ratio;
     canvas.height = innerHeight * ratio;
     const colors = ['#f2c14e', '#ffe39a', '#ffffff', '#4f8cff', '#e8463a'];
-    for (let i = 0; i < 180; i++) parts.push({ x: canvas.width / 2, y: canvas.height * .42, vx: (Math.random() - .5) * 22 * ratio, vy: (-Math.random() * 18 - 6) * ratio, g: .4 * ratio, s: (6 + Math.random() * 8) * ratio, r: Math.random() * 6, vr: (Math.random() - .5) * .3, c: colors[i % 5], life: 200 });
+    for (let i = 0; i < 160; i++) bits.push({ x: canvas.width * ((i * 37) % 100) / 100, y: canvas.height * .42, vx: ((i % 17) - 8) * ratio, vy: (-8 - (i % 11)) * ratio, g: .35 * ratio, s: (6 + (i % 6)) * ratio, life: 180, c: colors[i % 5] });
     if (!fxOn) { fxOn = true; requestAnimationFrame(paint); }
   }
   function paint(now) {
@@ -263,154 +323,208 @@ function boot() {
     fxLast = now;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
-    for (const bit of parts) {
-      bit.vy += bit.g * step; bit.x += bit.vx * step; bit.y += bit.vy * step; bit.r += bit.vr * step; bit.life -= step;
-      const c = Math.cos(bit.r); const s = Math.sin(bit.r);
-      context.setTransform(c, s, -s, c, bit.x, bit.y);
-      context.fillStyle = bit.c; context.globalAlpha = Math.max(0, bit.life / 50); context.fillRect(-bit.s / 2, -bit.s / 4, bit.s, bit.s / 2);
+    for (const bit of bits) {
+      bit.vy += bit.g * step; bit.x += bit.vx * step; bit.y += bit.vy * step; bit.life -= step;
+      context.fillStyle = bit.c; context.globalAlpha = Math.max(0, bit.life / 50); context.fillRect(bit.x, bit.y, bit.s, bit.s / 2);
     }
-    context.setTransform(1, 0, 0, 1, 0, 0); context.globalAlpha = 1;
-    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life <= 0) parts.splice(i, 1);
-    if (parts.length) requestAnimationFrame(paint); else { context.clearRect(0, 0, canvas.width, canvas.height); fxOn = false; fxLast = 0; }
+    context.globalAlpha = 1;
+    for (let i = bits.length - 1; i >= 0; i--) if (bits[i].life <= 0) bits.splice(i, 1);
+    if (bits.length) requestAnimationFrame(paint); else { context.clearRect(0, 0, canvas.width, canvas.height); fxOn = false; fxLast = 0; }
   }
-  function showStage() {
+  function shown(index) {
+    if (!session) return [];
+    if (index < cur) return session.results[index].winners;
+    if (index === cur) return session.results[index].winners.slice(0, revealed);
+    return [];
+  }
+  function renderStrip() {
+    $('strip').replaceChildren();
+    (session ? session.results : prizes).forEach((prize, index) => {
+      const chip = document.createElement('div');
+      chip.className = 'chip' + (index === cur ? ' cur' : '');
+      const n = document.createElement('div'); n.className = 'n'; n.textContent = String(index + 1);
+      const t = document.createElement('div'); t.className = 't'; t.textContent = prize.title;
+      const w = document.createElement('div'); w.className = 'w'; w.textContent = shown(index).map(winner => winner.label).join(', ');
+      chip.append(n, t, w);
+      $('strip').appendChild(chip);
+    });
+  }
+  function proof() {
+    $('sub').replaceChildren();
+    if (!session) { $('sub').textContent = pool().length + ' kişi çekilişte.'; return; }
+    $('sub').append(document.createTextNode('Liste özeti ' + session.record.listHash + ' · doğrulama ' + session.record.round + ' · '));
+    const link = document.createElement('a');
+    link.href = 'kanit.html';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = 'kaynak kod';
+    $('sub').appendChild(link);
+  }
+  function showPrize() {
+    const prize = session.results[cur];
+    $('title').textContent = prize.title;
+    $('prize').textContent = prize.slots ? prize.slots.join(' · ') : prize.prize;
+    $('winners').replaceChildren();
+    shown(cur).forEach((winner, index) => addCard(winner, index + 1, prize.winners.length > 1));
+    proof();
+    renderStrip();
+  }
+  function addCard(winner, number, many) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    const no = document.createElement('div'); no.className = 'no'; no.textContent = many ? number + '. KAZANAN' : 'KAZANAN';
+    const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = winner.label;
+    const pz = document.createElement('div'); pz.className = 'pz'; pz.textContent = winner.prize;
+    card.append(no, nm, pz);
+    $('winners').appendChild(card);
+  }
+  function updateButton() {
+    const button = $('go');
+    const done = session && revealed >= session.results[cur].winners.length;
+    button.classList.toggle('next', !!done);
+    button.disabled = revealing;
+    const text = revealing ? 'ÇEKİLİŞ' : done ? (cur < session.results.length - 1 ? 'SIRADAKİ ÇEKİLİŞ' : 'TÜM KAZANANLAR') : 'ÇEKİLİŞİ BAŞLAT';
+    if (button.textContent !== text) button.textContent = text;
+  }
+  function showSummary() {
+    $('sumgrid').replaceChildren();
+    session.results.forEach((prize, index) => {
+      const card = document.createElement('div');
+      card.className = 'sumcard';
+      const n = document.createElement('div'); n.className = 'n'; n.textContent = 'ÇEKİLİŞ ' + (index + 1);
+      const t = document.createElement('div'); t.className = 't'; t.textContent = prize.title;
+      card.append(n, t);
+      const winners = shown(index);
+      if (!winners.length) { const wait = document.createElement('div'); wait.className = 'w'; wait.textContent = 'Henüz açıklanmadı'; card.appendChild(wait); }
+      winners.forEach(winner => { const row = document.createElement('div'); row.className = 'w'; row.textContent = winner.label; const small = document.createElement('small'); small.textContent = winner.prize; row.appendChild(small); card.appendChild(row); });
+      $('sumgrid').appendChild(card);
+    });
+    $('sum').hidden = false;
+  }
+  function enterStage() {
+    names = pool().map(labelOf);
+    if (!names.length) names = [' '];
     $('prep').hidden = true;
     $('wrap').hidden = false;
     $('sum').hidden = true;
-    measure();
-    targetSpeed = phase === 'result' || revealing ? targetSpeed : IDLE_SPEED;
-    renderStrip();
-    updateButton();
-  }
-  function enterStage() {
-    if (record.round !== draw.roundFor(record.closeAt) || record.roundAt !== draw.GENESIS + (record.round - 1) * 3000) throw Error('Tur zamanı tutmuyor.');
-    $('names').value = record.people.map(person => person.name).join('\n');
-    prizes = record.prizes.map(prize => ({ title: prize.title, prize: prize.prize, count: prize.count }));
-    renderPrizes();
-    paintCount();
-    names = record.people.map(person => person.name);
-    cur = 0; revealed = 0; results = null; phase = 'wait'; revealing = false; landing = null;
-    $('winners').replaceChildren();
     $('msg').textContent = '';
-    $('title').textContent = record.prizes[0].title;
-    $('prize').textContent = record.prizes[0].prize;
-    $('sub').textContent = 'Liste özeti ' + record.listHash + ' · tur ' + record.round + ' · ' + clock(record.roundAt);
-    reel.classList.remove('landed');
-    setLocked(true);
-    showStage();
+    if (session) showPrize(); else { $('title').textContent = prizes[0].title; $('prize').textContent = prizes[0].slots ? prizes[0].slots.join(' · ') : prizes[0].prize; proof(); renderStrip(); }
+    measure();
+    targetSpeed = IDLE_SPEED;
+    updateButton();
+    remember();
   }
   async function runDraw() {
     revealing = true;
     $('msg').textContent = '';
     updateButton();
     try {
-      if (!results) {
-        $('label').textContent = 'Tur doğrulanıyor';
-        $('label').classList.add('pulse');
-        const beacon = await officialBeacon(record.round);
-        results = await draw.winnersFromBeacon(record, beacon);
+      if (!session) {
+        $('label').textContent = 'Kaynak doğrulanıyor';
+        const beacon = await latestBeacon();
+        session = await createSession(people, excluded, prizes, beacon);
+        cur = 0; revealed = 0;
+        names = session.pool.map(labelOf);
+        showPrize();
+        setBusy(true);
       }
-      const winners = results[cur].winners;
+      const winners = session.results[cur].winners;
       const many = winners.length > 1;
       targetSpeed = DRAW_SPEED;
       while (revealed < winners.length) {
-        $('label').textContent = many ? (revealed + 1) + '. kazanan' : 'Kazanan belirleniyor';
-        $('label').classList.add('pulse');
+        $('label').textContent = many ? (revealed + 1) + '. ödül' : 'Kazanan belirleniyor';
         reel.classList.remove('landed');
-        if (revealed) await new Promise(resolve => setTimeout(resolve, 1200));
-        await landOn(winners[revealed]);
+        if (revealed) await new Promise(resolve => setTimeout(resolve, 900));
+        await landOn(winners[revealed].label);
         reel.classList.add('landed');
-        $('label').classList.remove('pulse');
         revealed += 1;
-        addCard(winners[revealed - 1], revealed, many);
-        renderStrip();
+        showPrize();
         burst();
       }
-      phase = 'result';
       $('label').textContent = 'Tebrikler!';
       targetSpeed = 0;
+      remember();
     } catch (error) {
-      phase = 'idle';
       targetSpeed = IDLE_SPEED;
-      $('label').classList.remove('pulse');
       $('label').textContent = '';
-      $('msg').textContent = error.message || 'Tur doğrulanamadı.';
+      $('msg').textContent = error.message || 'Çekiliş yapılamadı.';
     } finally {
       revealing = false;
       updateButton();
     }
   }
 
-  renderPrizes();
-  paintCount();
-  $('names').addEventListener('input', paintCount);
-  $('prizes').addEventListener('input', event => {
-    const index = Number(event.target.dataset.i);
-    if (event.target.classList.contains('product')) prizes[index].prize = event.target.value;
-    if (event.target.classList.contains('title')) prizes[index].title = event.target.value;
-    if (event.target.classList.contains('count')) prizes[index].count = Number(event.target.value);
-  });
-  $('prizes').addEventListener('click', event => {
-    if (!event.target.classList.contains('x') || record) return;
-    prizes.splice(Number(event.target.dataset.i), 1);
-    renderPrizes();
-  });
-  $('addPrize').onclick = () => { if (record) return; prizes.push({ title: 'Yeni çekiliş', prize: 'Yeni çekiliş', count: 1 }); renderPrizes(); };
-  $('resetPrizes').onclick = () => { if (record) return; prizes = DEFAULT_PRIZES.map(prize => ({ ...prize })); renderPrizes(); };
-  $('clearPeople').onclick = () => { if (record) return; $('names').value = ''; paintCount(); };
-  $('peopleFile').onchange = async () => {
-    if (!$('peopleFile').files[0]) return;
-    const incoming = peopleFromText(await $('peopleFile').files[0].text());
-    $('names').value = ($('names').value.trim() ? $('names').value.replace(/\s*$/, '\n') : '') + incoming.join('\n');
-    paintCount();
-    $('peopleFile').value = '';
+  $('source').href = 'kanit.html';
+  $('source').addEventListener('click', event => { event.preventDefault(); window.open(SOURCE, '_blank', 'noopener'); });
+  renderPrep();
+  $('addxl').onclick = () => $('file').click();
+  $('drop').onclick = () => $('file').click();
+  $('file').onchange = () => { importFiles([...$('file').files], false); $('file').value = ''; };
+  ['dragenter', 'dragover'].forEach(name => $('drop').addEventListener(name, event => { event.preventDefault(); $('drop').classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(name => $('drop').addEventListener(name, event => { event.preventDefault(); $('drop').classList.remove('over'); }));
+  $('drop').addEventListener('drop', event => importFiles([...event.dataTransfer.files], false));
+  $('samplePeople').onclick = () => download('katilimci-ornek.xlsx', excel.xlsxBytes('Katılımcılar', [['İsim', 'Soyisim', 'Şirket'], ['Ayşe', 'Yılmaz', 'Örnek Şirket A.Ş.'], ['Mehmet', 'Kaya', 'Örnek Şirket Ltd.']]), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  $('sampleExcluded').onclick = () => download('haric-liste-ornek.xlsx', excel.xlsxBytes('Hariç', [['İsim', 'Soyisim', 'Şirket'], ['Zeynep', 'Demir', 'Örnek Şirket A.Ş.']]), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  $('exportPeople').onclick = () => download('katilimcilar.xlsx', excel.xlsxBytes('Katılımcılar', [['İsim', 'Soyisim', 'Şirket'], ...people.map(person => [person.firstName, person.lastName, person.company])]), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  $('exportWinners').onclick = () => {
+    if (!session) return;
+    const rows = [['Çekiliş', 'Ödül', 'İsim', 'Şirket']];
+    session.results.forEach(prize => prize.winners.forEach(winner => rows.push([prize.title, winner.prize, winner.name, winner.company])));
+    download('kazananlar.xlsx', excel.xlsxBytes('Kazananlar', rows), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   };
-  $('lockBtn').onclick = async () => {
+  $('clearpeople').onclick = () => { if (!people.length || !confirm('Listedeki kişilerin tamamı silinecek.')) return; people = []; report = null; renderReport(); renderPrep(); remember(); };
+  $('addone').onclick = () => {
     try {
-      record = await draw.lockRecord(peopleFromText($('names').value), readPrizes(), Date.now());
-      remember();
-      download(record);
-      say('Liste kilitlendi. Tur ' + record.round + ', ' + clock(record.roundAt) + '. Özeti salonda görünün: ' + record.listHash, 'ok');
-      $('lockMeta').textContent = record.listHash.slice(0, 16);
-      enterStage();
-    } catch (error) { say(error.message, 'err'); }
+      const incoming = [{ firstName: $('newname').value, lastName: $('surname').value, company: $('company').value }];
+      const result = roster.addPeople(people, incoming);
+      if (result.duplicates.length && !confirm('Aynı kayıt listede var. Yine de eklensin mi?')) return;
+      adopt(roster.addPeople(people, incoming, result.duplicates.length > 0));
+      report = null; renderReport();
+      $('newname').value = $('surname').value = $('company').value = '';
+      renderPrep(); remember();
+    } catch (error) { report = { error: error.message, src: 'Elle ekleme' }; renderReport(); }
   };
-  $('file').onchange = async () => {
-    try {
-      const value = JSON.parse(await $('file').files[0].text());
-      const people = draw.canonicalPeople(value.people.map(person => person.name));
-      const prizeList = draw.canonicalPrizes(value.prizes);
-      if (value.algorithm !== draw.VERSION || value.provider !== draw.CHAIN || value.round !== draw.roundFor(value.closeAt) || value.roundAt !== draw.GENESIS + (value.round - 1) * 3000 || await draw.listHash(people, prizeList) !== value.listHash) throw Error('Kilit dosyası tutmuyor.');
-      record = value;
-      remember();
-      say('Kilit açıldı. Tur ' + record.round + ', ' + clock(record.roundAt) + '.', 'ok');
-      enterStage();
-    } catch (error) { say(error.message || 'Dosya açılmadı.', 'err'); }
-    $('file').value = '';
-  };
+  $('newname').onkeydown = event => { if (event.key === 'Enter') $('addone').click(); };
+  $('search').oninput = renderPeople;
+  $('excludedFile').onchange = () => { importFiles([...$('excludedFile').files], true); $('excludedFile').value = ''; };
+  $('clearExcluded').onclick = () => { excluded = []; renderPrep(); remember(); };
+  $('addPrize').onclick = () => { prizes.push({ title: 'Yeni çekiliş', prize: 'Yeni ödül', count: 1, slots: null }); renderPrep(); };
+  $('resetPrizes').onclick = () => { if (locked()) return; prizes = DEFAULT_PRIZES.map(prize => ({ ...prize })); renderPrep(); };
+  $('clearResults').onclick = () => { session = null; cur = 0; revealed = 0; renderPrep(); remember(); };
+  $('tostage').onclick = () => { cur = session ? cur : 0; enterStage(); };
   $('go').onclick = () => {
-    if (!record || revealing || landing) return;
-    if (Date.now() < record.roundAt) return;
-    if (phase === 'result') { if (cur < record.prizes.length - 1) { cur += 1; revealed = 0; phase = 'idle'; $('winners').replaceChildren(); reel.classList.remove('landed'); $('title').textContent = record.prizes[cur].title; $('prize').textContent = record.prizes[cur].prize; $('label').textContent = ''; targetSpeed = IDLE_SPEED; renderStrip(); updateButton(); } else showSummary(); return; }
+    if (revealing || landing) return;
+    if (session && revealed >= session.results[cur].winners.length) {
+      if (cur < session.results.length - 1) { cur += 1; revealed = 0; reel.classList.remove('landed'); $('label').textContent = ''; targetSpeed = IDLE_SPEED; showPrize(); updateButton(); remember(); }
+      else showSummary();
+      return;
+    }
     runDraw();
   };
-  $('setup').onclick = () => { $('sum').hidden = true; $('wrap').hidden = true; $('prep').hidden = false; targetSpeed = 0; };
-  $('resume').onclick = () => { if (record) showStage(); };
-  $('fresh').onclick = () => {
-    record = null; results = null; phase = 'prep';
-    try { sessionStorage.removeItem(STORE); } catch {}
-    setLocked(false);
-    say('Kazananı, kilitlenen liste ile bu turun halka açık drand sayısı belirler. Tur saatinden önce kazanan yoktur. Aynı kilit dosyasını açan her tarayıcı aynı ismi hesaplar.');
-    $('lockMeta').textContent = '';
-  };
-  $('sumb').onclick = () => { if (record) showSummary(); };
+  $('setup').onclick = () => { $('sum').hidden = true; $('wrap').hidden = true; $('prep').hidden = false; targetSpeed = 0; renderPrep(); remember(); };
+  function saveResult() {
+    if (!session) return;
+    download('cekilis-sonuc.json', new TextEncoder().encode(JSON.stringify({ ...session.record, results: session.results, excluded: session.excluded }, null, 2)), 'application/json');
+  }
+  $('saveResult').onclick = saveResult;
+  $('sumb').onclick = () => { if (session) showSummary(); };
   $('sumclose').onclick = () => { $('sum').hidden = true; };
   $('fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  $('auditFile').onchange = async () => {
+    $('auditMsg').textContent = 'Hesaplanıyor…';
+    try {
+      const file = JSON.parse(await $('auditFile').files[0].text());
+      const beacon = await verifiedBeacon(file.round);
+      const results = await draw.winnersFromBeacon(file, beacon);
+      $('auditMsg').textContent = 'İmza ve liste doğrulandı. ' + results.flatMap(prize => prize.winners.map(winner => winner.label + ' (' + winner.prize + ')')).join(', ');
+    } catch (error) { $('auditMsg').textContent = error.message || 'Dosya doğrulanamadı.'; }
+    $('auditFile').value = '';
+  };
   addEventListener('keydown', event => {
     if (!$('prep').hidden) return;
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); $('go').click(); }
     else if (event.key === 'f' || event.key === 'F') $('fs').click();
-    else if (event.key === 'Escape' && !document.fullscreenElement) { if (!$('sum').hidden) $('sum').hidden = true; else $('setup').click(); }
+    else if (event.key === 'Escape' && !document.fullscreenElement) $('setup').click();
   });
   addEventListener('resize', () => { reelH = 0; });
   let last = performance.now();
@@ -419,19 +533,22 @@ function boot() {
     last = now;
     if (landing) {
       const t = Math.min(1, (now - landing.start) / landing.dur);
-      const ease = 1 - Math.pow(1 - t, 3);
-      pos = landing.from + (landing.to - landing.from) * ease;
-      if (t >= 1) { pos = landing.to; const done = landing.resolve; landing = null; speed = 0; targetSpeed = phase === 'result' ? 0 : IDLE_SPEED; done(); }
+      pos = landing.from + (landing.to - landing.from) * (1 - Math.pow(1 - t, 3));
+      if (t >= 1) { pos = landing.to; const done = landing.resolve; landing = null; speed = 0; targetSpeed = 0; done(); }
     } else if (!$('wrap').hidden) { speed += (targetSpeed - speed) * Math.min(1, dt * 2.5); pos += speed * dt; }
     if (!$('wrap').hidden && $('sum').hidden) renderReel();
-    if (record && $('prep').hidden) updateButton();
     requestAnimationFrame(frame);
   })(last);
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORE) || 'null');
-    if (saved && saved.listHash && saved.algorithm === draw.VERSION) { record = saved; enterStage(); }
-  } catch {}
+    if (saved && Array.isArray(saved.people) && Array.isArray(saved.prizes)) {
+      people = saved.people; excluded = saved.excluded || []; prizes = saved.prizes; nextId = saved.nextId || 1;
+      session = saved.session; cur = saved.cur || 0; revealed = saved.revealed || 0;
+      renderPrep();
+      if (saved.onStage) enterStage();
+    }
+  } catch { /* Bozuk kayıt hazırlık ekranını değiştirmez. */ }
 }
 
-if (typeof document !== 'undefined') boot();
-module.exports = { officialBeacon, peopleFromText };
+if (typeof document !== 'undefined' && document.getElementById('prep')) boot();
+module.exports = { latestBeacon, verifiedBeacon };

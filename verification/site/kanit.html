@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Limak çekiliş kanıtı</title>
+<style>
+  body { margin:0; background:#071430; color:#eef3ff; font:18px/1.6 "Segoe UI",system-ui,sans-serif; }
+  main { max-width:46rem; margin:0 auto; padding:48px 22px 80px; }
+  a { color:#f2c14e; }
+  h1 { font-size:2.4rem; line-height:1.15; margin:0 0 12px; }
+  h2 { color:#f2c14e; font-size:1.05rem; letter-spacing:.08em; margin:32px 0 8px; }
+  code, pre { font-family:ui-monospace,Consolas,monospace; }
+  pre { white-space:pre-wrap; background:#0b1d42; border:1px solid rgba(242,193,78,.35); border-radius:12px; padding:14px; }
+  p { margin:0 0 12px; }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="./">Çekiliş sahnesine dön</a></p>
+  <h1>Kazanan bu dosyada seçilir.</h1>
+  <p>Çekiliş sayfası kazananı kendisi uydurmaz. Düğme, o anda yayımlanmış son drand turunu alır ve aşağıdaki fonksiyonun döndürdüğü ismi gösterir.</p>
+  <h2>FONKSİYON</h2>
+  <p><code>winnersFromBeacon</code> — kaynak: <a href="https://github.com/YusufKenanTurak/limak-cekilis-verification/blob/main/verification/public-draw.js">verification/public-draw.js</a></p>
+  <h2>GİRDİ</h2>
+  <pre>algoritma: draw-algorithm-v2-public-drand
+zincir: 52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971
+şema: bls-unchained-g1-rfc9380
+özet: çekilişe giren kişi ve ödüllerin SHA-256 değeri
+rastgelelik: bu turun drand imzası</pre>
+  <p>Aynı dört değer her hesapta aynı isimleri verir. İkinci bir seçim dalı, gizli tohum veya <code>Math.random</code> yoktur. Seçim reddetmeli örnekleme kullanır; kalan üst kuyruk atılır.</p>
+  <h2>NE DENETLENİR</h2>
+  <p>Ekrandaki liste özeti ile doğrulama numarası, düğmeye basıldığında kullanılan turdur. Sonuç dosyasını sahneye geri yükleyince sayfa o turu drand'dan yeniden alır, imzayı sabit açık anahtarla doğrular ve isimleri baştan hesaplar.</p>
+  <p>Hariç listedeki kişi özete girmez. Aynı isim ve şirket ikinci kez eklenmez. Bir kişi bir ödül alır. Aynı çekilişte birden fazla ödül varsa, seçilen kişilere ödüller listedeki sırayla yazılır.</p>
+  <h2>TEST</h2>
+  <pre>cd verification
+npm test</pre>
+  <p>Testler altın sonucu, mükerrer kaydı, hariç listeyi, Excel okumayı, sahte drand imzasının reddini ve sayfada yerel rastgele sayı olmadığını kilitler.</p>
+</main>
+</body>
+</html>
