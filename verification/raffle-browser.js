@@ -724,9 +724,14 @@ function boot() {
       $('strip').appendChild(chip);
     });
   }
+  function revealedCount() {
+    return opened.reduce((sum, value) => sum + (Number(value) || 0), 0);
+  }
   function proof() {
-    const count = session ? session.pool.length : pool().length;
-    $('sub').textContent = count + ' kişi çekilişte.';
+    const total = session ? session.pool.length : pool().length;
+    const left = Math.max(total - revealedCount(), 0);
+    const pending = !session || session.results.some((prize, index) => (opened[index] || 0) < prize.winners.length);
+    $('sub').textContent = pending ? left + ' kişiden 1 kişi açılacak.' : 'Tüm ödüller açıldı.';
   }
   function showPrize() {
     const prize = session ? session.results[cur] : prizes[cur];
@@ -798,7 +803,8 @@ function boot() {
     } else if (prizeDone(cur)) {
       button.classList.add('next');
       text = nextUndrawn() >= 0 ? 'SIRADAKİ ÇEKİLİŞ' : 'TÜM KAZANANLAR';
-    } else if (introFor === cur) text = 'ÇEKİLİŞİ BAŞLAT';
+    } else if (session && (opened[cur] || 0) > 0) text = 'SONRAKİ KİŞİ';
+    else if (introFor === cur) text = 'ÇEKİLİŞİ BAŞLAT';
     else {
       button.classList.add('next');
       text = firstUndrawn() >= 0 ? 'ÇEKİLİŞE BAŞLA' : 'TÜM KAZANANLAR';
@@ -928,26 +934,28 @@ function boot() {
     updateButton();
     try {
       const winners = session.results[cur].winners;
-      const many = winners.length > 1;
-      while ((opened[cur] || 0) < winners.length) {
-        if (token !== drawToken) return;
-        const next = opened[cur] || 0;
-        $('label').textContent = many ? (next + 1) + '. ödül' : 'Kazanan belirleniyor';
-        reel.classList.remove('landed');
-        targetSpeed = DRAW_SPEED;
-        if (next) await new Promise(resolve => setTimeout(resolve, 900));
-        await landOn(winners[next].label);
-        if (token !== drawToken) return;
-        reel.classList.add('landed');
-        opened[cur] = next + 1;
-        showPrize();
-        burst();
+      const next = opened[cur] || 0;
+      if (next >= winners.length) return;
+      $('label').textContent = winners.length > 1 ? (next + 1) + '. ödül' : 'Kazanan belirleniyor';
+      reel.classList.remove('landed');
+      targetSpeed = DRAW_SPEED;
+      await landOn(winners[next].label);
+      if (token !== drawToken) return;
+      reel.classList.add('landed');
+      opened[cur] = next + 1;
+      showPrize();
+      burst();
+      if ((opened[cur] || 0) < winners.length) {
+        $('label').textContent = 'Sıradaki kişi';
+        targetSpeed = IDLE_SPEED;
+        remember();
+      } else {
+        $('label').textContent = 'Tebrikler!';
+        targetSpeed = 0;
+        remember();
+        await new Promise(resolve => setTimeout(resolve, 700));
+        if (token === drawToken && prizeDone(cur)) showCelebration(cur);
       }
-      $('label').textContent = 'Tebrikler!';
-      targetSpeed = 0;
-      remember();
-      await new Promise(resolve => setTimeout(resolve, 700));
-      if (token === drawToken && prizeDone(cur)) showCelebration(cur);
     } catch (error) {
       targetSpeed = IDLE_SPEED;
       $('msg').textContent = error.message || 'Çekiliş yapılamadı.';
@@ -974,6 +982,7 @@ function boot() {
       playLogo(() => goTo(next, true));
       return;
     }
+    if (session && (opened[cur] || 0) > 0) { beginSpin(); return; }
     if (introFor !== cur) {
       const next = firstUndrawn();
       if (next < 0) showSummary();
