@@ -53,7 +53,7 @@ function boot() {
   let nextId = 1;
   let session = null;
   let cur = 0;
-  let revealed = 0;
+  let opened = [];
   let revealing = false;
   let report = null;
   let names = [' '];
@@ -81,7 +81,7 @@ function boot() {
   }
   function locked() { return !!session; }
   function remember() {
-    try { sessionStorage.setItem(STORE, JSON.stringify({ people, excluded, prizes, nextId, session, cur, revealed, onStage: $('prep').hidden })); }
+    try { sessionStorage.setItem(STORE, JSON.stringify({ people, excluded, prizes, nextId, session, cur, opened, onStage: $('prep').hidden })); }
     catch { /* Görünür liste durur; tarayıcı kotası doluysa kayıt atlanır. */ }
   }
   function download(filename, bytes, type) {
@@ -174,9 +174,7 @@ function boot() {
       const head = document.createElement('div');
       head.className = 'prize-head';
       const no = document.createElement('div');
-      no.className = 'no';
-      no.style.color = '#f2c14e';
-      no.style.fontWeight = '800';
+      no.className = 'prize-no';
       no.textContent = String(index + 1);
       const title = document.createElement('input');
       title.className = 'in';
@@ -184,7 +182,7 @@ function boot() {
       title.disabled = locked();
       title.oninput = () => { prize.title = title.value; };
       const count = document.createElement('input');
-      count.className = 'in';
+      count.className = 'in prize-count';
       count.type = 'number';
       count.min = '1';
       count.max = '20';
@@ -192,7 +190,7 @@ function boot() {
       count.disabled = locked() || !!prize.slots;
       count.onchange = () => { prize.count = Math.max(1, Math.min(20, Number.parseInt(count.value, 10) || 1)); count.value = String(prize.count); renderPrep(); };
       const remove = document.createElement('button');
-      remove.className = 'x';
+      remove.className = 'x prize-x';
       remove.type = 'button';
       remove.textContent = '✕';
       remove.disabled = locked();
@@ -204,7 +202,7 @@ function boot() {
         const row = document.createElement('div');
         row.className = 'product-row';
         const mark = document.createElement('span');
-        mark.className = 'muted';
+        mark.className = 'product-no';
         mark.textContent = String(productIndex + 1);
         const input = document.createElement('input');
         input.className = 'in';
@@ -214,25 +212,23 @@ function boot() {
           if (prize.slots) { prize.slots[productIndex] = input.value; prize.prize = prize.slots[0]; }
           else prize.prize = input.value;
         };
-        row.append(mark, input);
-        if (prize.slots) {
-          const drop = document.createElement('button');
-          drop.className = 'x';
-          drop.type = 'button';
-          drop.textContent = '×';
-          drop.disabled = locked();
-          drop.onclick = () => {
-            prize.slots.splice(productIndex, 1);
-            if (prize.slots.length < 2) { prize.prize = prize.slots[0] || prize.prize; prize.count = 1; prize.slots = null; }
-            else { prize.prize = prize.slots[0]; prize.count = prize.slots.length; }
-            renderPrep();
-          };
-          row.appendChild(drop);
-        }
+        const drop = document.createElement('button');
+        drop.className = 'x prize-x';
+        drop.type = 'button';
+        drop.textContent = '×';
+        drop.disabled = locked() || !prize.slots;
+        drop.hidden = !prize.slots;
+        drop.onclick = () => {
+          prize.slots.splice(productIndex, 1);
+          if (prize.slots.length < 2) { prize.prize = prize.slots[0] || prize.prize; prize.count = 1; prize.slots = null; }
+          else { prize.prize = prize.slots[0]; prize.count = prize.slots.length; }
+          renderPrep();
+        };
+        row.append(mark, input, document.createElement('span'), drop);
         block.appendChild(row);
       });
       const add = document.createElement('button');
-      add.className = 'b';
+      add.className = 'b add-slot';
       add.type = 'button';
       add.textContent = 'Aynı çekilişe ödül ekle';
       add.disabled = locked() || products.length >= 20;
@@ -333,15 +329,31 @@ function boot() {
   }
   function shown(index) {
     if (!session) return [];
-    if (index < cur) return session.results[index].winners;
-    if (index === cur) return session.results[index].winners.slice(0, revealed);
-    return [];
+    return session.results[index].winners.slice(0, opened[index] || 0);
+  }
+  function nextUndrawn() {
+    if (!session) return -1;
+    for (let index = cur + 1; index < session.results.length; index++) if ((opened[index] || 0) < session.results[index].winners.length) return index;
+    for (let index = 0; index < cur; index++) if ((opened[index] || 0) < session.results[index].winners.length) return index;
+    return -1;
+  }
+  function parkOn(name) {
+    let index = names.indexOf(name);
+    if (index < 0) { names = names.concat(name); index = names.length - 1; }
+    pos = index;
+    speed = 0;
+    targetSpeed = 0;
+    reel.classList.add('landed');
   }
   function renderStrip() {
     $('strip').replaceChildren();
-    (session ? session.results : prizes).forEach((prize, index) => {
-      const chip = document.createElement('div');
+    const list = session ? session.results : prizes;
+    $('strip').hidden = list.length < 2;
+    list.forEach((prize, index) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
       chip.className = 'chip' + (index === cur ? ' cur' : '');
+      chip.onclick = () => goTo(index);
       const n = document.createElement('div'); n.className = 'n'; n.textContent = String(index + 1);
       const t = document.createElement('div'); t.className = 't'; t.textContent = prize.title;
       const w = document.createElement('div'); w.className = 'w'; w.textContent = shown(index).map(winner => winner.label).join(', ');
@@ -361,13 +373,35 @@ function boot() {
     $('sub').appendChild(link);
   }
   function showPrize() {
-    const prize = session.results[cur];
+    const prize = session ? session.results[cur] : prizes[cur];
     $('title').textContent = prize.title;
     $('prize').textContent = prize.slots ? prize.slots.join(' · ') : prize.prize;
     $('winners').replaceChildren();
-    shown(cur).forEach((winner, index) => addCard(winner, index + 1, prize.winners.length > 1));
+    if (session) shown(cur).forEach((winner, index) => addCard(winner, index + 1, prize.winners.length > 1));
     proof();
     renderStrip();
+  }
+  function goTo(index) {
+    const total = session ? session.results.length : prizes.length;
+    if (revealing || landing || index < 0 || index >= total) return;
+    cur = index;
+    reel.classList.remove('landed');
+    $('label').textContent = '';
+    $('msg').textContent = '';
+    showPrize();
+    if (session) {
+      const winners = session.results[cur].winners;
+      const count = opened[cur] || 0;
+      if (count >= winners.length && winners.length) {
+        $('label').textContent = 'Tebrikler!';
+        parkOn(winners[winners.length - 1].label);
+      } else {
+        targetSpeed = IDLE_SPEED;
+        if (count > 0) parkOn(winners[count - 1].label);
+      }
+    } else targetSpeed = IDLE_SPEED;
+    updateButton();
+    remember();
   }
   function addCard(winner, number, many) {
     const card = document.createElement('div');
@@ -380,10 +414,10 @@ function boot() {
   }
   function updateButton() {
     const button = $('go');
-    const done = session && revealed >= session.results[cur].winners.length;
+    const done = session && (opened[cur] || 0) >= session.results[cur].winners.length;
     button.classList.toggle('next', !!done);
     button.disabled = revealing;
-    const text = revealing ? 'ÇEKİLİŞ' : done ? (cur < session.results.length - 1 ? 'SIRADAKİ ÇEKİLİŞ' : 'TÜM KAZANANLAR') : 'ÇEKİLİŞİ BAŞLAT';
+    const text = revealing ? 'ÇEKİLİŞ' : done ? (nextUndrawn() >= 0 ? 'SIRADAKİ ÇEKİLİŞ' : 'TÜM KAZANANLAR') : 'ÇEKİLİŞİ BAŞLAT';
     if (button.textContent !== text) button.textContent = text;
   }
   function showSummary() {
@@ -402,17 +436,16 @@ function boot() {
     $('sum').hidden = false;
   }
   function enterStage() {
-    names = pool().map(labelOf);
-    if (!names.length) names = [' '];
     $('prep').hidden = true;
     $('wrap').hidden = false;
     $('sum').hidden = true;
     $('msg').textContent = '';
-    if (session) showPrize(); else { $('title').textContent = prizes[0].title; $('prize').textContent = prizes[0].slots ? prizes[0].slots.join(' · ') : prizes[0].prize; proof(); renderStrip(); }
+    names = (session ? session.pool : pool()).map(labelOf);
+    if (!names.length) names = [' '];
+    const total = session ? session.results.length : prizes.length;
+    cur = Math.min(Math.max(cur, 0), Math.max(total - 1, 0));
     measure();
-    targetSpeed = IDLE_SPEED;
-    updateButton();
-    remember();
+    goTo(cur);
   }
   async function runDraw() {
     revealing = true;
@@ -423,7 +456,7 @@ function boot() {
         $('label').textContent = 'Kaynak doğrulanıyor';
         const beacon = await latestBeacon();
         session = await createSession(people, excluded, prizes, beacon);
-        cur = 0; revealed = 0;
+        opened = session.results.map(() => 0);
         names = session.pool.map(labelOf);
         showPrize();
         setBusy(true);
@@ -431,13 +464,14 @@ function boot() {
       const winners = session.results[cur].winners;
       const many = winners.length > 1;
       targetSpeed = DRAW_SPEED;
-      while (revealed < winners.length) {
-        $('label').textContent = many ? (revealed + 1) + '. ödül' : 'Kazanan belirleniyor';
+      while ((opened[cur] || 0) < winners.length) {
+        const next = opened[cur] || 0;
+        $('label').textContent = many ? (next + 1) + '. ödül' : 'Kazanan belirleniyor';
         reel.classList.remove('landed');
-        if (revealed) await new Promise(resolve => setTimeout(resolve, 900));
-        await landOn(winners[revealed].label);
+        if (next) await new Promise(resolve => setTimeout(resolve, 900));
+        await landOn(winners[next].label);
         reel.classList.add('landed');
-        revealed += 1;
+        opened[cur] = next + 1;
         showPrize();
         burst();
       }
@@ -490,12 +524,13 @@ function boot() {
   $('clearExcluded').onclick = () => { excluded = []; renderPrep(); remember(); };
   $('addPrize').onclick = () => { prizes.push({ title: 'Yeni çekiliş', prize: 'Yeni ödül', count: 1, slots: null }); renderPrep(); };
   $('resetPrizes').onclick = () => { if (locked()) return; prizes = DEFAULT_PRIZES.map(prize => ({ ...prize })); renderPrep(); };
-  $('clearResults').onclick = () => { session = null; cur = 0; revealed = 0; renderPrep(); remember(); };
-  $('tostage').onclick = () => { cur = session ? cur : 0; enterStage(); };
+  $('clearResults').onclick = () => { session = null; cur = 0; opened = []; renderPrep(); remember(); };
+  $('tostage').onclick = () => enterStage();
   $('go').onclick = () => {
     if (revealing || landing) return;
-    if (session && revealed >= session.results[cur].winners.length) {
-      if (cur < session.results.length - 1) { cur += 1; revealed = 0; reel.classList.remove('landed'); $('label').textContent = ''; targetSpeed = IDLE_SPEED; showPrize(); updateButton(); remember(); }
+    if (session && (opened[cur] || 0) >= session.results[cur].winners.length) {
+      const next = nextUndrawn();
+      if (next >= 0) goTo(next);
       else showSummary();
       return;
     }
@@ -522,9 +557,11 @@ function boot() {
   };
   addEventListener('keydown', event => {
     if (!$('prep').hidden) return;
+    if (event.target && (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA')) return;
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); $('go').click(); }
     else if (event.key === 'f' || event.key === 'F') $('fs').click();
     else if (event.key === 'Escape' && !document.fullscreenElement) $('setup').click();
+    else if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && $('sum').hidden && !revealing && !landing) { event.preventDefault(); goTo(cur + (event.key === 'ArrowRight' ? 1 : -1)); }
   });
   addEventListener('resize', () => { reelH = 0; });
   let last = performance.now();
@@ -543,7 +580,8 @@ function boot() {
     const saved = JSON.parse(sessionStorage.getItem(STORE) || 'null');
     if (saved && Array.isArray(saved.people) && Array.isArray(saved.prizes)) {
       people = saved.people; excluded = saved.excluded || []; prizes = saved.prizes; nextId = saved.nextId || 1;
-      session = saved.session; cur = saved.cur || 0; revealed = saved.revealed || 0;
+      session = saved.session; cur = saved.cur || 0;
+      opened = Array.isArray(saved.opened) ? saved.opened : session && Array.isArray(session.results) ? session.results.map((prize, index) => index < cur ? prize.winners.length : index === cur ? (saved.revealed || 0) : 0) : [];
       renderPrep();
       if (saved.onStage) enterStage();
     }
