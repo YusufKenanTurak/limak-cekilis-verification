@@ -42,8 +42,8 @@
   .go:disabled { opacity:.45; cursor:default; }
   .tools { display:flex; justify-content:flex-end; gap:.6vw; flex-wrap:wrap; }
   .tbtn { font:inherit; font-size:.85vw; background:rgba(255,255,255,.08); color:#cfe0ff; border:1px solid rgba(255,255,255,.2); border-radius:8px; padding:.6vh .8vw; cursor:pointer; text-decoration:none; }
-  .strip { display:flex; gap:.5vw; justify-content:center; overflow-x:auto; }
-  .chip { font:inherit; color:inherit; cursor:pointer; flex:1 1 0; min-width:9vw; max-width:14vw; text-align:left; padding:.7vh .7vw; border-radius:.7vw; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12); }
+  .strip { display:flex; width:100%; gap:.35vw; overflow:hidden; }
+  .chip { font:inherit; color:inherit; cursor:pointer; flex:1 1 0; min-width:0; overflow:hidden; text-align:left; padding:.7vh .7vw; border-radius:.7vw; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12); }
   .chip:hover { border-color:rgba(242,193,78,.55); }
   .chip .n { font-size:.72vw; color:#8fa3c9; font-weight:700; }
   .chip .t, .chip .w { font-size:.78vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -99,6 +99,7 @@
   .prize-count { text-align:center; padding-left:4px; padding-right:4px; }
   .prize-x { width:32px; height:36px; display:grid; place-items:center; padding:0; }
   .add-slot { margin:8px 0 2px 40px; }
+  #addPrize { margin-top:20px; }
   .file { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
   .startbar { position:sticky; bottom:-40px; margin:22px -36px -40px; padding:16px 36px 22px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; background:linear-gradient(180deg, rgba(7,20,48,0), #071430 35%); }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:60; display:flex; gap:12px; align-items:center; background:#0b1d42; border:1px solid rgba(242,193,78,.6); border-radius:12px; padding:10px 14px; }
@@ -155,7 +156,7 @@
       <a class="b" href="kanit.html">Kaynak kod</a>
       <a class="b" href="dogrula.html">Eski kayıtlar</a>
       <button class="b" id="resetPrizes" type="button">Ödülleri ilk haline döndür</button>
-      <button class="b" id="clearResults" type="button" hidden>Sonuçları temizle</button>
+      <button class="b" id="clearResults" type="button" hidden>Listeyi düzenle</button>
     </div>
   </div>
   <div class="cols">
@@ -198,7 +199,7 @@
     </section>
   </div>
   <div class="startbar">
-    <div class="muted" id="startNote"></div>
+    <div><div class="muted" id="ledgerNote"></div><div class="muted" id="startNote"></div></div>
     <button class="go" id="tostage" type="button">SAHNEYE GEÇ</button>
   </div>
 </div>

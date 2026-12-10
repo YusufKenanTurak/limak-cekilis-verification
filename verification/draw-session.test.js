@@ -28,6 +28,8 @@ test('Hariç tutulan kişi kazanamaz ve aynı oturum aynı sonucu verir', async 
   assert.equal(labels.includes('Ece Yılmaz · Limak'), false);
   assert.deepEqual(first.results[0].winners.map(winner => winner.prize), ['iPhone Duo', 'iPad Air']);
   assert.equal(first.record.people.length, 3);
+  assert.equal(first.record.announcedRound, 76);
+  assert.equal(first.record.round, 77);
 });
 
 test('Boş havuz ve yetersiz kişi çekiliş başlatmaz', async () => {

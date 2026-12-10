@@ -17,6 +17,9 @@ const prizes = [
 test('Sabit liste ve sabit rastgelelik altın sonucu üretir', async () => {
   const record = await draw.prepare(['  Zeynep Demir  '].map(name => ({ name, company: 'Limak' })).concat(people.slice(1)), prizes, beacon);
   assert.equal(record.listHash, '5da3c25d59ac42bdc893d397ef71440ecb580feda487f8829424276cf887baba');
+  assert.equal(record.announcedRound, 9);
+  assert.equal(record.round, 10);
+  assert.equal(draw.targetRound(record.announcedRound), record.round);
   const first = await draw.winnersFromBeacon(record, beacon);
   const second = await draw.winnersFromBeacon(record, beacon);
   assert.deepEqual(second, first);
@@ -38,6 +41,8 @@ test('Liste sırası sonucu değiştirmez, rastgelelik ve müdahale değiştirir
   const retitled = { ...record, prizes: record.prizes.map((prize, index) => index ? prize : { ...prize, title: 'Başka' }) };
   await assert.rejects(() => draw.winnersFromBeacon(retitled, beacon), /Liste|özet/);
   await assert.rejects(() => draw.winnersFromBeacon(record, { ...beacon, round: beacon.round + 1 }), /doğrulanamadı|Kayıt/);
+  await assert.rejects(() => draw.winnersFromBeacon({ ...record, announcedRound: record.round }, beacon), /Kayıt/);
+  await assert.rejects(() => draw.prepare(people, prizes, { round: 1, randomness: 'ab'.repeat(32) }), /Kayıt/);
 });
 
 test('Aynı kişi, eksik kişi ve bozuk ödül reddedilir', async () => {

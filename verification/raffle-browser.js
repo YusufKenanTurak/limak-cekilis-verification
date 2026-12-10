@@ -5,10 +5,12 @@ const draw = require('./public-draw');
 const roster = require('./roster');
 const excel = require('./excel-list');
 const { createSession } = require('./draw-session');
+const ledgerLib = require('./ledger');
 globalThis.Buffer ??= Buffer;
 
 const SOURCE = 'https://github.com/YusufKenanTurak/limak-cekilis-verification/blob/main/verification/public-draw.js';
-const STORE = 'limak-raffle-v3';
+const STORE = 'limak-raffle-v4';
+const LEDGER = 'limak-raffle-ledger-v1';
 const IDLE_SPEED = 7;
 const DRAW_SPEED = 32;
 const LAND_MS = 4500;
@@ -38,11 +40,21 @@ async function verifiedBeacon(round) {
   return { round: beacon.round, randomness: beacon.randomness };
 }
 
-async function latestBeacon() {
+async function latestRoundNumber() {
   const response = await fetch('https://api.drand.sh/' + draw.CHAIN + '/public/latest');
   if (!response.ok) throw Error('Rastgelelik kaynağına ulaşılamadı.');
   const body = await response.json();
-  return verifiedBeacon(body.round);
+  if (!Number.isSafeInteger(body.round) || body.round < 1) throw Error('Tur numarası doğrulanamadı.');
+  return body.round;
+}
+
+async function verifiedBeaconWhenReady(round) {
+  let error;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try { return await verifiedBeacon(round); }
+    catch (caught) { error = caught; await new Promise(resolve => setTimeout(resolve, 500)); }
+  }
+  throw error || Error('Rastgelelik kaynağına ulaşılamadı.');
 }
 
 function boot() {
@@ -52,6 +64,9 @@ function boot() {
   let prizes = DEFAULT_PRIZES.map(prize => ({ ...prize }));
   let nextId = 1;
   let session = null;
+  let ledger = [];
+  let frozenHash = '';
+  let noteToken = 0;
   let cur = 0;
   let opened = [];
   let revealing = false;
@@ -81,8 +96,12 @@ function boot() {
   }
   function locked() { return !!session; }
   function remember() {
-    try { sessionStorage.setItem(STORE, JSON.stringify({ people, excluded, prizes, nextId, session, cur, opened, onStage: $('prep').hidden })); }
+    try { localStorage.setItem(STORE, JSON.stringify({ people, excluded, prizes, nextId, session, cur, opened, onStage: $('prep').hidden })); }
     catch { /* Görünür liste durur; tarayıcı kotası doluysa kayıt atlanır. */ }
+  }
+  function saveLedger() {
+    try { localStorage.setItem(LEDGER, JSON.stringify(ledger)); }
+    catch { /* Site kaydı ve ekrandaki sonuç durur. */ }
   }
   function download(filename, bytes, type) {
     const link = document.createElement('a');
@@ -260,6 +279,14 @@ function boot() {
       : active.length < winnerTotal() ? 'Kazanan sayısından az uygun kişi var.'
       : '';
     $('startNote').textContent = problem || (active.length + ' kişi · ' + winnerTotal() + ' ödül hazır. Bir kişi bir ödül alır.');
+    const token = ++noteToken;
+    draw.commitList(active.map(person => ({ name: person.name, company: person.company || '' })), prizes).then(committed => {
+      if (token !== noteToken) return;
+      frozenHash = committed.listHash;
+      const savedDraw = ledger.find(item => item.record && item.record.listHash === frozenHash);
+      $('ledgerNote').textContent = savedDraw ? 'Bu liste kayıtlı. Yenilemek ve yeniden başlatmak aynı isimleri açar. Duyurulan tur ' + savedDraw.record.announcedRound + ', doğrulama ' + savedDraw.record.round + '.' : ledger.some(item => item.record) ? 'Önceki listelerin kayıtları duruyor. Yeni liste yeni özettir; eski kayıt silinmez.' : '';
+      if (!session && $('prep').hidden) proof();
+    }).catch(() => { if (token === noteToken) $('ledgerNote').textContent = ''; });
     $('tostage').disabled = !!problem;
     setBusy(locked());
     renderPeople();
@@ -363,8 +390,8 @@ function boot() {
   }
   function proof() {
     $('sub').replaceChildren();
-    if (!session) { $('sub').textContent = pool().length + ' kişi çekilişte.'; return; }
-    $('sub').append(document.createTextNode('Liste özeti ' + session.record.listHash + ' · doğrulama ' + session.record.round + ' · '));
+    if (!session) { $('sub').textContent = pool().length + ' kişi çekilişte.' + (frozenHash ? ' Liste özeti ' + frozenHash + '.' : ''); return; }
+    $('sub').append(document.createTextNode('Liste özeti ' + session.record.listHash + ' · duyurulan ' + session.record.announcedRound + ' · doğrulama ' + session.record.round + ' · '));
     const link = document.createElement('a');
     link.href = 'kanit.html';
     link.target = '_blank';
@@ -446,6 +473,41 @@ function boot() {
     cur = Math.min(Math.max(cur, 0), Math.max(total - 1, 0));
     measure();
     goTo(cur);
+    if (!session) showCommitment();
+  }
+  async function showCommitment() {
+    try {
+      const committed = await draw.commitList(pool().map(person => ({ name: person.name, company: person.company || '' })), prizes);
+      frozenHash = committed.listHash;
+      if (!session) proof();
+    } catch { frozenHash = ''; }
+  }
+  async function ensureSession() {
+    if (session) return;
+    const committed = await draw.commitList(pool().map(person => ({ name: person.name, company: person.company || '' })), prizes);
+    frozenHash = committed.listHash;
+    const existing = ledger.find(item => item.record && item.record.listHash === committed.listHash);
+    if (existing) session = existing;
+    else {
+      let pending = ledger.find(item => item.listHash === committed.listHash && Number.isSafeInteger(item.announcedRound));
+      if (!pending) {
+        const announced = await latestRoundNumber();
+        const stored = ledgerLib.rememberFreeze(ledger, { listHash: committed.listHash, announcedRound: announced, people: committed.people, prizes: committed.prizes });
+        ledger = stored.records;
+        pending = stored.freeze;
+        saveLedger();
+      }
+      const beacon = await verifiedBeaconWhenReady(draw.targetRound(pending.announcedRound));
+      session = await createSession(people, excluded, prizes, beacon);
+      if (session.record.listHash !== committed.listHash || session.record.announcedRound !== pending.announcedRound || session.record.round !== pending.announcedRound + 1) throw Error('Kayıt doğrulanamadı.');
+      ledger = ledgerLib.putDraw(ledger, session);
+      saveLedger();
+    }
+    opened = session.results.map(() => 0);
+    names = session.pool.map(labelOf);
+    showPrize();
+    setBusy(true);
+    remember();
   }
   async function runDraw() {
     revealing = true;
@@ -454,12 +516,7 @@ function boot() {
     try {
       if (!session) {
         $('label').textContent = 'Kaynak doğrulanıyor';
-        const beacon = await latestBeacon();
-        session = await createSession(people, excluded, prizes, beacon);
-        opened = session.results.map(() => 0);
-        names = session.pool.map(labelOf);
-        showPrize();
-        setBusy(true);
+        await ensureSession();
       }
       const winners = session.results[cur].winners;
       const many = winners.length > 1;
@@ -577,7 +634,9 @@ function boot() {
     requestAnimationFrame(frame);
   })(last);
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORE) || 'null');
+    try { ledger = JSON.parse(localStorage.getItem(LEDGER) || '[]'); } catch { ledger = []; }
+    if (!Array.isArray(ledger)) ledger = [];
+    const saved = JSON.parse(localStorage.getItem(STORE) || localStorage.getItem('limak-raffle-v3') || sessionStorage.getItem('limak-raffle-v3') || 'null');
     if (saved && Array.isArray(saved.people) && Array.isArray(saved.prizes)) {
       people = saved.people; excluded = saved.excluded || []; prizes = saved.prizes; nextId = saved.nextId || 1;
       session = saved.session; cur = saved.cur || 0;
@@ -586,7 +645,14 @@ function boot() {
       if (saved.onStage) enterStage();
     }
   } catch { /* Bozuk kayıt hazırlık ekranını değiştirmez. */ }
+  fetch('kayitlar/index.json', { cache: 'no-store' }).then(async response => {
+    if (!response.ok) return;
+    const body = await response.json();
+    ledger = ledgerLib.mergeDraws(ledger, Array.isArray(body.records) ? body.records : []);
+    saveLedger();
+    renderPrep();
+  }).catch(() => { /* Site kaydı yoksa tarayıcı kaydı durur. */ });
 }
 
 if (typeof document !== 'undefined' && document.getElementById('prep')) boot();
-module.exports = { latestBeacon, verifiedBeacon };
+module.exports = { latestRoundNumber, verifiedBeacon };

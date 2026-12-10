@@ -7,7 +7,7 @@ const draw = require('./public-draw');
 const read = name => fs.readFileSync(name, 'utf8');
 
 test('Kazanan seçen kaynaklarda yerel rastgele sayı yoktur', () => {
-  for (const name of ['public-draw.js', 'draw-session.js', 'roster.js', 'excel-list.js', 'raffle-browser.js', 'text.js']) {
+  for (const name of ['public-draw.js', 'draw-session.js', 'roster.js', 'excel-list.js', 'ledger.js', 'raffle-browser.js', 'text.js']) {
     const source = read(name);
     assert.equal(source.includes('Math.random'), false, name);
     assert.equal(source.includes('crypto.getRandomValues'), false, name);
@@ -33,6 +33,14 @@ test('Sahne tur beklemez ve kilit istemez', () => {
   assert.match(page, /function goTo\(index\)/);
   assert.match(page, /chip\.onclick = \(\) => goTo\(index\)/);
   assert.match(page, /row\.append\(mark, input, document\.createElement\('span'\), drop\)/);
+  assert.match(html, /\.strip \{ display:flex; width:100%; gap:\.35vw; overflow:hidden/);
+  assert.match(html, /#addPrize \{ margin-top:20px/);
+  assert.match(page, /targetRound\(/);
+  assert.match(page, /localStorage\.setItem\(LEDGER/);
+  assert.match(page, /kayitlar\/index\.json/);
+  assert.equal(page.includes('return verifiedBeacon(body.round)'), false);
+  assert.match(page, /clearResults'\)\.onclick = \(\) => \{ session = null/);
+  assert.doesNotMatch(page, /removeItem\(LEDGER\)/);
 });
 
 test('Kanıt sayfası çalışan fonksiyonun kimliğini taşır', () => {
@@ -42,4 +50,9 @@ test('Kanıt sayfası çalışan fonksiyonun kimliğini taşır', () => {
   assert.match(page, new RegExp(draw.SCHEME));
   assert.match(page, /winnersFromBeacon/);
   assert.match(page, /verification\/public-draw\.js/);
+  assert.match(page, /katılımcı olarak yüklenen/);
+  assert.match(page, /bir sonraki tur/);
+  assert.match(page, /kayitlar\/index\.json/);
+  assert.match(page, /Sayfa yenilenince kayıt tarayıcıda durur/);
+  assert.equal(page.includes('yayımlanmış son drand turunu alır'), false);
 });
