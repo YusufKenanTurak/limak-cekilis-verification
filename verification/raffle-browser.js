@@ -411,10 +411,7 @@ function boot() {
   }
   function firstUndrawn() {
     const total = session ? session.results.length : prizes.length;
-    let done = 0;
-    for (let index = 0; index < total; index++) if (prizeDone(index)) done += 1;
-    for (let index = done; index < total; index++) if (!prizeDone(index)) return index;
-    for (let index = 0; index < done; index++) if (!prizeDone(index)) return index;
+    for (let index = 0; index < total; index++) if (!prizeDone(index)) return index;
     return -1;
   }
   function holdWake() {
