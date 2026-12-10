@@ -343,10 +343,13 @@ function boot() {
     if (/spa|masaj/.test(name)) return { kind: 'photo', src: 'odul-gorselleri/07-spa.jpg' };
     const hotel = HOTELS.find(([pattern]) => pattern.test(name));
     if (hotel) return { kind: 'photo', src: 'odul-gorselleri/oteller/' + hotel[1] + '.jpg', logo: 'odul-gorselleri/oteller/' + hotel[1] + '-logo.png' };
-    if (/ipad|tablet/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/02-ipad.mp4', ar: '646/1080', bg: '#fff' };
-    if (/iphone/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/01-iphone-17-1080.mp4', ar: '1/1', bg: '#fff' };
-    if (/dyson/.test(name)) return { kind: 'film', src: 'odul-gorselleri/05-dyson.mp4', ar: '1098/618' };
     if (/altın|altin/.test(name)) return { kind: 'image', src: 'odul-gorselleri/11-yarim-altin.png' };
+    if (/ipad|tablet/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/02-ipad.mp4', ar: '646/1080', bg: '#fff' };
+    if (/airpods/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/03-airpods.mp4', ar: '1800/1050', bg: '#ececee', fade: true };
+    if (/kahve|philips/.test(name)) return { kind: 'film', src: 'odul-gorselleri/04-kahve.mp4', ar: '16/9', end: 19.9 };
+    if (/dyson/.test(name)) return { kind: 'film', src: 'odul-gorselleri/05-dyson.mp4', ar: '1098/618' };
+    if (/iphone\s*duo/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/01-iphone-duo.mp4', ar: '966/640', bg: '#fff' };
+    if (/iphone/.test(name)) return { kind: 'apple', src: 'odul-gorselleri/01-iphone-17-1080.mp4', ar: '1/1', bg: '#fff' };
     return { kind: 'gift', src: 'efekt/kutu.png' };
   }
   function takeVideo(src) {
@@ -360,8 +363,11 @@ function boot() {
     if (!videoCache[src]) {
       const video = document.createElement('video');
       video.muted = true;
+      video.defaultMuted = true;
       video.playsInline = true;
+      video.setAttribute('playsinline', '');
       video.preload = 'auto';
+      video.loop = false;
       video.src = src;
       videoCache[src] = video;
     }
@@ -432,7 +438,7 @@ function boot() {
     if (!prize) return false;
     const panel = $('pr');
     const media = prizeMedia(prize);
-    panel.className = 'pr intro' + (media.kind === 'photo' ? ' photoMode' : media.kind === 'apple' ? ' appleMode' : media.kind === 'film' ? ' filmMode' : '');
+    panel.className = 'pr intro' + (media.kind === 'photo' ? ' photoMode' : media.kind === 'apple' ? ' appleMode' : media.kind === 'film' ? ' filmMode' : '') + (media.fade ? ' vfade' : '');
     panel.style.removeProperty('--ar');
     panel.style.removeProperty('--bg');
     const last = index === list.length - 1;
@@ -444,10 +450,35 @@ function boot() {
       if (media.ar) panel.style.setProperty('--ar', media.ar);
       if (media.bg) panel.style.setProperty('--bg', media.bg);
       const video = takeVideo(media.src);
-      video.pause();
-      try { video.currentTime = 0; } catch { /* İlk kare henüz yok. */ }
+      const fail = () => {
+        if (!video.isConnected) return;
+        panel.classList.remove('appleMode', 'filmMode', 'vfade');
+        panel.style.removeProperty('--ar');
+        panel.style.removeProperty('--bg');
+        $('prKicker').textContent = last ? 'BÜYÜK ÖDÜL' : 'SIRADAKİ ÖDÜL';
+        $('prName').textContent = prize.prize;
+        obj.replaceChildren();
+        const image = new Image();
+        image.alt = prize.prize;
+        image.src = 'efekt/kutu.png';
+        obj.appendChild(image);
+      };
+      video.onerror = fail;
+      if (media.end) {
+        const stopAt = () => {
+          if (!video.isConnected) return;
+          if (video.currentTime >= media.end) video.pause();
+          else requestAnimationFrame(stopAt);
+        };
+        video.onplay = () => requestAnimationFrame(stopAt);
+      } else video.onplay = null;
       obj.appendChild(video);
-      setTimeout(() => { if (video.isConnected) video.play().catch(() => {}); }, 400);
+      if (video.error) fail();
+      else {
+        video.pause();
+        try { video.currentTime = 0; } catch { /* İlk kare henüz yok. */ }
+        setTimeout(() => { if (video.isConnected) video.play().catch(() => {}); }, 900);
+      }
     } else {
       const image = new Image();
       image.alt = prize.prize;
