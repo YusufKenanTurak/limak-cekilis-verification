@@ -39,6 +39,17 @@ test('Sahne tur beklemez ve kilit istemez', () => {
   assert.equal(page.includes('Liste özeti '), false);
   assert.match(page, /if \(prizeDone\(index\)\) done \+= 1/);
   assert.doesNotMatch(page, /index = cur \+ 1/);
+  assert.match(page, /odul-gorselleri\/01-iphone-17-1080\.mp4/);
+  assert.match(page, /odul-gorselleri\/02-ipad\.mp4/);
+  assert.match(page, /odul-gorselleri\/05-dyson\.mp4/);
+  assert.match(page, /ar: '646\/1080', bg: '#fff'/);
+  assert.match(page, /ar: '1\/1', bg: '#fff'/);
+  assert.match(page, /ar: '1098\/618'/);
+  assert.match(html, /\.pr\.filmMode \.stagep \{ aspect-ratio:16\/9/);
+  assert.match(html, /\.pr\.appleMode \{ background:var\(--bg,#fff\)/);
+  for (const name of ['01-iphone-17-1080.mp4', '01-iphone-duo.mp4', '02-ipad.mp4', '03-airpods.mp4', '04-kahve.mp4', '05-dyson.mp4']) {
+    assert.equal(fs.existsSync('site/odul-gorselleri/' + name), true, name);
+  }
   assert.match(html, /perde-acilis-1080\.mp4/);
   assert.match(html, /id="perde"/);
   assert.match(html, /id="pr"/);
